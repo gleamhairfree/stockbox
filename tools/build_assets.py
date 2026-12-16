@@ -155,38 +155,38 @@ def glyph_chevron(d, x, y, w, h, fill=255, stroke=1.7):
 
 
 def glyph_note(d, cx, cy, size, fill=255):
-    """Beamed pair of eighth notes, centred on cx, cy, about `size` tall.
+    """Beamed pair of eighth notes, centred on cx, cy, `size` tall.
 
-    Drawn as exact polygons in the supersampled mask: each stem's right
-    edge is tangent to its tilted oval head, and the beam spans the outer
-    edges of both stems, so every joint lines up after downsampling."""
+    Proportions follow the stock iPod no-artwork note: big tilted oval
+    heads, stems flush with the heads' right edges, and a tall beam
+    rising to the right.  Drawn as exact polygons in the supersampled
+    mask, so every joint lines up after downsampling."""
     u = size / 100.0
-    a, b = 17 * u, 11.5 * u               # head semi-axes
+    a, b = 19 * u, 12.5 * u               # head semi-axes
     phi = math.radians(-22)               # head tilt (right end up)
-    stem = 9 * u
-    beam = 17 * u
-    rise = 11 * u                         # beam rises this much to the right
-    cy += 3 * u                           # optical centre
-    heads = [(cx - 28 * u, cy + 35 * u), (cx + 28 * u, cy + 35 * u - rise)]
-    top0 = cy - 50 * u                    # beam top over the left stem
+    stem = 11.5 * u
+    beam = 26 * u
+    rise = 11 * u                         # right note sits this much higher
+    c, sn = math.cos(phi), math.sin(phi)
+    ext_x = math.hypot(a * c, b * sn)     # head half-width
+    ext_y = math.hypot(a * sn, b * c)     # head half-height
+    hy0 = cy + 50 * u - ext_y             # left head rests on the bottom
+    heads = [(cx - 44 * u + ext_x, hy0), (cx + 44 * u - ext_x, hy0 - rise)]
 
     def oval(hx, hy, n=96):
-        c, sn = math.cos(phi), math.sin(phi)
         return [(hx + a * math.cos(t) * c - b * math.sin(t) * sn,
                  hy + a * math.cos(t) * sn + b * math.sin(t) * c)
                 for t in (2 * math.pi * i / n for i in range(n))]
 
     rights = []
     for hx, hy in heads:
-        pts = oval(hx, hy, 720)
-        rx, ry = max(pts)                 # rightmost point of the head
-        rights.append((rx, ry))
+        rights.append(max(oval(hx, hy, 720)))   # rightmost point of the head
         d.polygon([(s(x), s(y)) for x, y in oval(hx, hy)], fill=fill)
     (x0, _), (x1, _) = rights
     slope = -rise / (x1 - x0)
 
-    def beam_top(x):
-        return top0 + (x - (x0 - stem)) * slope
+    def beam_top(x):                      # beam top is at cy - 50u on the right
+        return cy - 50 * u + (x - x1) * slope
 
     for rx, ry in rights:
         lx = rx - stem
@@ -195,6 +195,29 @@ def glyph_note(d, cx, cy, size, fill=255):
     xa, xb = x0 - stem, x1
     d.polygon([(s(xa), s(beam_top(xa))), (s(xb), s(beam_top(xb))),
                (s(xb), s(beam_top(xb) + beam)), (s(xa), s(beam_top(xa) + beam))], fill=fill)
+
+
+def stock_noart(w, h, cx, cy, size):
+    """Stock iPod no-artwork picture: white note on a steel-blue diagonal
+    gradient, lighter towards the top left, with a soft shadow."""
+    im = Image.new("RGBA", (w, h))
+    px = im.load()
+    stops = [(0, hexc("bcc7d0")), (0.45, hexc("889db0")), (1, hexc("6f87a0"))]
+    for y in range(h):
+        for x in range(w):
+            t = (x / max(1, w - 1) + y / max(1, h - 1)) / 2
+            for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+                if t <= p1:
+                    px[x, y] = lerp(c0, c1, (t - p0) / (p1 - p0))
+                    break
+    m, d = L(w, h)
+    glyph_note(d, cx, cy, size)
+    note = downL(m)
+    shadow = note.filter(ImageFilter.GaussianBlur(max(1.0, size / 40)))
+    im.alpha_composite(mask_fill(shadow, hexc("2f4258", 110)), (0, 1))
+    im.alpha_composite(mask_fill(note, hexc("f8fafc")))
+    return im
+
 
 def L(w, h):
     m = Image.new("L", (w * SS, h * SS), 0)
@@ -320,12 +343,7 @@ def build_classic(out):
     save_bmp(onto_rows(down(mask_fill(m, hexc("ffffff"))), rows, 6), os.path.join(out, "chevron_sel.bmp"))
 
     # main menu right pane without artwork, 158x218 (x 162-319)
-    pane = vgrad(158, 218, [(0, hexc("f4f6f8")), (1, hexc("c9ced6"))])
-    m, d = L(158, 218)
-    glyph_note(d, 79, 104, 84)
-    shadow = downL(m).filter(ImageFilter.GaussianBlur(1.2))
-    pane.alpha_composite(mask_fill(shadow, hexc("ffffff", 200)), (0, 1))
-    pane.alpha_composite(mask_fill(downL(m), hexc("aab1bc")))
+    pane = stock_noart(158, 218, 79, 109, 92)
     save_bmp(flatten(pane, hexc("ffffff")), os.path.join(out, "pane_noart.bmp"))
 
     # list scroll bar: track 8x218 and thumb 8x30
@@ -369,13 +387,9 @@ def build_classic_wps(out):
 
     # no-artwork cover 130x130
     W = 130
-    c = vgrad(W, W, [(0, hexc("f3f5f7")), (1, hexc("d4d9df"))])
-    m, d = L(W, W)
-    glyph_note(d, W / 2, W / 2 + 2, 74)
-    c.alpha_composite(mask_fill(downL(m), hexc("a9b0ba")))
-    cd = ImageDraw.Draw(c)
-    cd.rectangle([0, 0, W - 1, W - 1], outline=hexc("c3c8cf"))
+    c = stock_noart(W, W, W / 2, W / 2, 84)
     save_bmp(flatten(c, hexc("ffffff")), os.path.join(out, "noart.bmp"))
+
 
     # progress bar 292x10 and volume bar 248x10: track (backdrop) and fill
     for prefix, PW in (("progress", 292), ("volume", 248)):
