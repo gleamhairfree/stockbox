@@ -1,7 +1,7 @@
 # StockBox firmware
 
 The StockBox firmware is **[RockPod](https://github.com/nuxcodes/rockpod)**
-with the four patches in `patches/` applied on top. RockPod is Nux Li's
+with the five patches in `patches/` applied on top. RockPod is Nux Li's
 Rockbox fork for the iPod classic and iPod video. The pinned RockPod commit
 is `951d17c0575fbb61f3c585b5f0c3a0a941dcb10f` (2026-08-28). It is based on
 upstream Rockbox `dd21a1d1d`.
@@ -65,6 +65,7 @@ Added by StockBox:
 | `0001` | Removes dynamic colors, Themify 2 and `h264_poc`. It also restores upstream's status bar redraw when leaving Now Playing, which skins that draw into the backdrop layer need. |
 | `0002`, `0003` | Let RockPod's iAP host tests build with GCC on Linux. The tests themselves are unchanged. |
 | `0004` | Adds the Cover Flow skin screen, the colour and font settings and the album popup. Bumps the plugin API to 282, so you must update `rockbox.ipod` and `.rockbox/rocks` together. |
+| `0005` | Makes Cover Flow's reflections fade smoothly. The fade now uses full precision and a fine ordered dither, so it no longer shows bands on the iPod's 16-bit screen. |
 
 ## Building
 

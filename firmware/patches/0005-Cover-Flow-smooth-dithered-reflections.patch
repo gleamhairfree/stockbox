@@ -1,0 +1,109 @@
+From 0b8e57746d72c04ed97b970ba429e7eed545aa4e Mon Sep 17 00:00:00 2001
+From: StockBox <stockbox@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:06:12 +0000
+Subject: [PATCH] Cover Flow: smooth, dithered reflections
+
+The reflection fade went through fade_color(), which keeps 64 alpha
+steps and truncates to RGB565, so it showed as bands of 4-6 rows.
+On RGB565 screens it now uses the full alpha with an ordered 4x4
+dither, and fades evenly.
+---
+ apps/plugins/pictureflow/pictureflow.c | 54 ++++++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+diff --git a/apps/plugins/pictureflow/pictureflow.c b/apps/plugins/pictureflow/pictureflow.c
+index 9115889fd..8ea6ee883 100644
+--- a/apps/plugins/pictureflow/pictureflow.c
++++ b/apps/plugins/pictureflow/pictureflow.c
+@@ -242,6 +242,8 @@ static pix_t pf_panel_fg;     /* even when Cover Flow has custom colours */
+ /* Pre-extracted RGB565 channel masks for fade_color() performance */
+ static unsigned int pf_bg_rb;  /* pf_bg_color & 0xf81f */
+ static unsigned int pf_bg_g;   /* pf_bg_color & 0x7e0 */
++/* the same colour split into channels, for reflect_color() */
++static unsigned int pf_bg_r5, pf_bg_g6, pf_bg_b5;
+ 
+ /* Interpolate between pf_bg_color (brightness=0) and pf_fg_color (brightness=255) */
+ static inline pix_t pf_color_mix(int brightness)
+@@ -3090,6 +3092,40 @@ static void recalc_offsets(void)
+     }
+ }
+ 
++#if defined(HAVE_LCD_COLOR) && \
++    ((LCD_PIXELFORMAT == RGB565) || (LCD_PIXELFORMAT == RGB565SWAPPED))
++#define PF_SMOOTH_REFLECTION
++/* 4x4 ordered dither, as offsets in 1/256 of a colour step (rounding
++   included: they average 128) */
++static const uint8_t pf_dither[16] = {
++      8, 136,  40, 168,
++    200,  72, 232, 104,
++     56, 184,  24, 152,
++    248, 120, 216,  88,
++};
++
++/**
++   Like fade_color(), for the reflections: full 0..256 alpha instead of
++   64 steps, and dithered, so the fade shows no bands on a 16-bit screen.
++   d is a pf_dither[] value for the pixel.
++ */
++static inline pix_t reflect_color(pix_t c, unsigned a, unsigned d)
++{
++    unsigned int ia = 0x100 - a, r, g, b;
++#if (LCD_PIXELFORMAT == RGB565SWAPPED)
++    c = swap16(c);
++#endif
++    r = ((c >> 11)         * a + pf_bg_r5 * ia + d) >> 8;
++    g = (((c >> 5) & 0x3f) * a + pf_bg_g6 * ia + d) >> 8;
++    b = ((c & 0x1f)        * a + pf_bg_b5 * ia + d) >> 8;
++#if (LCD_PIXELFORMAT == RGB565SWAPPED)
++    return swap16((r << 11) | (g << 5) | b);
++#else
++    return (r << 11) | (g << 5) | b;
++#endif
++}
++#endif
++
+ /**
+    Fade the given color toward the theme background color.
+    a = 256 means fully opaque (original color), a = 0 means fully bg.
+@@ -3289,6 +3325,20 @@ static void render_slide(struct slide_data *slide, const int alpha)
+                 pixel += PIXELSTEP_Y;
+             }
+         }
++#ifdef PF_SMOOTH_REFLECTION
++        /* the dither row follows the screen row */
++        int drow = ((half_height +
++            (int)((pixel - LCDADDR(x, half_height)) / PIXELSTEP_Y)) & 3) << 2;
++        const int dcol = x & 3;
++        while (p < plim2) {
++            int ty = (((unsigned)p) >> PFREAL_SHIFT) - sh;
++            *pixel = reflect_color(ptr[sh - 1 - ty], reftab[ty],
++                                   pf_dither[drow | dcol]);
++            drow = (drow + 4) & 12;
++            p += dy;
++            pixel += PIXELSTEP_Y;
++        }
++#else
+         while (p < plim2) {
+             int ty = (((unsigned)p) >> PFREAL_SHIFT) - sh;
+             int lalpha = reftab[ty];
+@@ -3296,6 +3346,7 @@ static void render_slide(struct slide_data *slide, const int alpha)
+             p += dy;
+             pixel += PIXELSTEP_Y;
+         }
++#endif
+ 
+         if (perspective)
+         {
+@@ -5234,6 +5285,9 @@ static bool init(void)
+     pf_lst_color = (pix_t)rb->global_settings->lst_color;
+     pf_bg_rb = pf_bg_color & 0xf81f;
+     pf_bg_g  = pf_bg_color & 0x7e0;
++    pf_bg_r5 = (pf_bg_color >> 11) & 0x1f;
++    pf_bg_g6 = (pf_bg_color >> 5) & 0x3f;
++    pf_bg_b5 = pf_bg_color & 0x1f;
+ #endif
+ 
+ 
+-- 
+2.43.0
+
