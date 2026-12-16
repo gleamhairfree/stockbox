@@ -1,0 +1,75 @@
+# ==========================================================================
+#  StockBox Modern - Now Playing (WPS)
+#  https://github.com/gleamhairfree/stockbox  -  licence: CC BY-SA 4.0
+#
+#  Large centred artwork, title and "artist - album" below it, a thin grey
+#  progress line, then elapsed time / "2 of 16" / remaining time.
+#  The volume line replaces the progress line while the volume changes.
+# ==========================================================================
+%wd
+%Fl(2,16-StockBoxSans-Bold16.fnt)
+%Fl(3,13-StockBoxSans-Regular13.fnt)
+%Fl(4,13-StockBoxSans-Regular12.fnt)
+%Fl(5,1-StockBoxSans-Tiny.fnt)
+%Cl(0,0,150,150,c,c)
+#
+# ---- images --------------------------------------------------------------
+%xl(Bat,battery.bmp,0,0,12)
+%xl(BatC,battery_charge.bmp,0,0,12)
+%xl(Play,status_play.bmp,0,0,4)
+%xl(Lock,status_lock.bmp,0,0)
+%xl(Shuf,shuffle.bmp,0,0,2)
+%xl(Rep,repeat.bmp,0,0,3)
+%xl(NoArt,noart.bmp,0,0)
+%xl(PTrack,progress_track.bmp,0,0)
+%xl(VTrack,volume_track.bmp,0,0)
+%xl(VolLo,vol_low.bmp,0,0)
+%xl(VolHi,vol_high.bmp,0,0)
+#
+# ---- backdrop: white ------------------------------------------------------
+%V(0,0,-,-,-)%VB
+%dr(0,0,-,-,ffffff)
+#
+# ---- screen logic ---------------------------------------------------------
+%V(0,0,1,1,5)
+%?mv(1.5)<%Vd(Vol)|%Vd(Prog)>
+#
+# ---- status row -----------------------------------------------------------
+%V(12,6,10,11,-)
+%?mp<|%xd(Play,1)|%xd(Play,2)|%xd(Play,3)|%xd(Play,4)|%xd(Play,1)|%xd(Play,2)|%xd(Play,1)|%xd(Play,2)>
+%V(28,7,12,10,-)
+%?ps<%xd(Shuf,2)>
+%V(44,7,12,10,-)
+%?mm<|%xd(Rep,2)|%xd(Rep,3)|%xd(Rep,2)|%xd(Rep,2)>
+%V(271,5,9,12,-)
+%?mh<%xd(Lock)>
+%V(285,6,24,11,-)
+%?bc<%xd(BatC,%bl)|%xd(Bat,%bl)>
+#
+# ---- artwork --------------------------------------------------------------
+%V(85,22,150,150,-)
+%?C<%Cd|%xd(NoArt)>
+#
+# ---- track information ----------------------------------------------------
+%V(16,178,288,16,2)%Vf(000000)
+%s%ac%?it<%it|%fn>
+%V(16,197,288,13,3)%Vf(8e8e93)
+%s%ac%?ia<%ia|%?d(2)<%d(2)>>%?id< - %id>
+#
+# ---- progress -------------------------------------------------------------
+%Vl(Prog,16,216,288,4,-)
+%pb(0,0,288,4,progress_fill.bmp,backdrop,PTrack)
+%Vl(Prog,16,224,90,13,4)%Vf(8e8e93)
+%al%pc
+%Vl(Prog,106,224,108,13,4)%Vf(8e8e93)
+%ac%pp %Sx(of) %pe
+%Vl(Prog,214,224,90,13,4)%Vf(8e8e93)
+%ar-%pr
+#
+# ---- volume (while it changes) --------------------------------------------
+%Vl(Vol,16,212,14,12,-)
+%xd(VolLo)
+%Vl(Vol,42,216,236,4,-)
+%pv(0,0,236,4,volume_fill.bmp,backdrop,VTrack)
+%Vl(Vol,290,212,14,12,-)
+%xd(VolHi)

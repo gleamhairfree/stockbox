@@ -1,0 +1,84 @@
+# ==========================================================================
+#  StockBox Classic - Now Playing (WPS)
+#  https://github.com/gleamhairfree/stockbox  -  licence: CC BY-SA 4.0
+#
+#  Layout after the iPod classic: silver title bar, artwork on the left,
+#  song / artist / album on the right, glossy blue progress bar with the
+#  elapsed and remaining time underneath.  The volume bar replaces the
+#  progress bar while the volume changes.
+# ==========================================================================
+%wd
+%Fl(2,15-StockBoxSans-Bold15.fnt)
+%Fl(3,16-StockBoxSans-Bold16.fnt)
+%Fl(4,14-StockBoxSans-Bold14.fnt)
+%Fl(5,13-StockBoxSans-Bold12.fnt)
+%Fl(6,1-StockBoxSans-Tiny.fnt)
+%Cl(0,0,130,130,c,c)
+#
+# ---- images --------------------------------------------------------------
+%xl(Bat,battery.bmp,0,0,12)
+%xl(BatC,battery_charge.bmp,0,0,12)
+%xl(Play,status_play.bmp,0,0,4)
+%xl(Lock,status_lock.bmp,0,0)
+%xl(Shuf,status_shuffle.bmp,0,0)
+%xl(Rep,status_repeat.bmp,0,0,3)
+%xl(NoArt,noart.bmp,0,0)
+%xl(PTrack,progress_track.bmp,0,0)
+%xl(VTrack,volume_track.bmp,0,0)
+%xl(VolLo,vol_low.bmp,0,0)
+%xl(VolHi,vol_high.bmp,0,0)
+#
+# ---- backdrop: title bar and page -----------------------------------------
+%V(0,0,-,-,-)%VB
+%dr(0,0,-,-,ffffff)
+%dr(0,0,-,11,ffffff,eef0f2)
+%dr(0,11,-,10,e2e5e9,c9ced5)
+%dr(0,21,-,1,8b929c)
+#
+# ---- screen logic ---------------------------------------------------------
+%V(0,0,1,1,6)
+%?mv(1.5)<%Vd(Vol)|%Vd(Prog)>
+#
+# ---- title bar ------------------------------------------------------------
+%V(40,3,240,16,2)%Vf(000000)
+%s%ac%Sx(Now Playing)
+%V(8,5,11,12,-)
+%?mp<|%xd(Play,1)|%xd(Play,2)|%xd(Play,3)|%xd(Play,4)|%xd(Play,1)|%xd(Play,2)|%xd(Play,1)|%xd(Play,2)>
+%V(242,5,14,12,-)
+%?ps<%xd(Shuf)>
+%V(258,5,14,12,-)
+%?mm<|%xd(Rep,1)|%xd(Rep,2)|%xd(Rep,1)|%xd(Rep,3)>
+%V(275,5,9,12,-)
+%?mh<%xd(Lock)>
+%V(288,5,25,12,-)
+%?bc<%xd(BatC,%bl)|%xd(Bat,%bl)>
+#
+# ---- artwork --------------------------------------------------------------
+%V(14,36,130,130,-)
+%?C<%Cd|%xd(NoArt)>
+#
+# ---- track information ----------------------------------------------------
+%V(156,40,156,13,5)%Vf(6b7079)
+%s%al%pp %Sx(of) %pe
+%V(156,60,156,16,3)%Vf(000000)
+%s%al%?it<%it|%fn>
+%V(156,82,156,14,4)%Vf(1d1f23)
+%s%al%?ia<%ia|%?d(2)<%d(2)>>
+%V(156,102,156,14,4)%Vf(4b515b)
+%s%al%?id<%id|%?d(1)<%d(1)>>
+#
+# ---- progress -------------------------------------------------------------
+%Vl(Prog,14,190,292,10,-)
+%pb(0,0,292,10,progress_fill.bmp,backdrop,PTrack)
+%Vl(Prog,14,204,120,13,5)%Vf(2e3440)
+%al%pc
+%Vl(Prog,186,204,120,13,5)%Vf(2e3440)
+%ar-%pr
+#
+# ---- volume (while it changes) --------------------------------------------
+%Vl(Vol,14,188,16,14,-)
+%xd(VolLo)
+%Vl(Vol,36,190,248,10,-)
+%pv(0,0,248,10,volume_fill.bmp,backdrop,VTrack)
+%Vl(Vol,290,188,16,14,-)
+%xd(VolHi)
