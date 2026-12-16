@@ -1,0 +1,804 @@
+From 27db00c6195caea9ef9ba57018f2ebe427823215 Mon Sep 17 00:00:00 2001
+From: StockBox <stockbox@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:31:49 +0000
+Subject: [PATCH 4/4] Cover Flow: skin activity, theme colours, and an
+ iPod-style album popup
+
+* PictureFlow reports a new activity, ACTIVITY_COVERFLOW (%cs 23), so a
+  status bar skin can style Cover Flow apart from other plugins.  Its
+  own menus still report ACTIVITY_PLUGIN.  Two plugin API entries are
+  added for this (push/pop_current_activity; API version 282).
+* New theme settings: "cover flow colours" (theme/custom), "cover flow
+  background color", "cover flow foreground color" and "cover flow
+  font".  By default Cover Flow follows the theme's colours.  The colours
+  can also be set from Theme Settings > Colours > Cover Flow Colours.
+* Track lists open as a popup over the covers, as on the iPod: a header
+  with the album and artist in the selector gradient, then rows with
+  each track's length on the right.  The side covers stay dimmed in
+  view.  A long press on Select opens the popup; a long press inside it
+  opens the context menu.  PictureFlow Settings > Display > Track List
+  switches back to the full-screen list.
+---
+ apps/lang/english.lang                 |  68 +++++
+ apps/menus/theme_menu.c                |  20 +-
+ apps/misc.h                            |   3 +-
+ apps/plugin.c                          |   2 +
+ apps/plugin.h                          |   6 +-
+ apps/plugins/pictureflow/pictureflow.c | 359 ++++++++++++++++++++++++-
+ apps/settings.h                        |   5 +
+ apps/settings_list.c                   |   9 +
+ 8 files changed, 463 insertions(+), 9 deletions(-)
+
+diff --git a/apps/lang/english.lang b/apps/lang/english.lang
+index bc17f70c1..6a694227e 100644
+--- a/apps/lang/english.lang
++++ b/apps/lang/english.lang
+@@ -17150,3 +17150,71 @@
+     *: "Coverflow"
+   </voice>
+ </phrase>
++<phrase>
++  id: LANG_COVERFLOW_COLOURS
++  desc: in colours settings: where Cover Flow takes its colours from
++  user: core
++  <source>
++    *: none
++    lcd_color: "Cover Flow Colours"
++  </source>
++  <dest>
++    *: none
++    lcd_color: "Cover Flow Colours"
++  </dest>
++  <voice>
++    *: none
++    lcd_color: "Cover Flow Colours"
++  </voice>
++</phrase>
++<phrase>
++  id: LANG_COVERFLOW_SAME_AS_THEME
++  desc: Cover Flow colours option: follow the theme
++  user: core
++  <source>
++    *: none
++    lcd_color: "Same as Theme"
++  </source>
++  <dest>
++    *: none
++    lcd_color: "Same as Theme"
++  </dest>
++  <voice>
++    *: none
++    lcd_color: "Same as Theme"
++  </voice>
++</phrase>
++<phrase>
++  id: LANG_COVERFLOW_BG_COLOUR
++  desc: menu entry to set the Cover Flow background colour
++  user: core
++  <source>
++    *: none
++    lcd_color: "Cover Flow Background Colour"
++  </source>
++  <dest>
++    *: none
++    lcd_color: "Cover Flow Background Colour"
++  </dest>
++  <voice>
++    *: none
++    lcd_color: "Cover Flow Background Colour"
++  </voice>
++</phrase>
++<phrase>
++  id: LANG_COVERFLOW_FG_COLOUR
++  desc: menu entry to set the Cover Flow text colour
++  user: core
++  <source>
++    *: none
++    lcd_color: "Cover Flow Text Colour"
++  </source>
++  <dest>
++    *: none
++    lcd_color: "Cover Flow Text Colour"
++  </dest>
++  <voice>
++    *: none
++    lcd_color: "Cover Flow Text Colour"
++  </voice>
++</phrase>
+diff --git a/apps/menus/theme_menu.c b/apps/menus/theme_menu.c
+index 86d386182..7044647cb 100644
+--- a/apps/menus/theme_menu.c
++++ b/apps/menus/theme_menu.c
+@@ -75,6 +75,8 @@ enum Colors {
+     COLOR_LSE,
+     COLOR_LST,
+     COLOR_SEP,
++    COLOR_CF_BG,
++    COLOR_CF_FG,
+     COLOR_COUNT
+ };
+ static struct colour_info
+@@ -88,6 +90,8 @@ static struct colour_info
+     [COLOR_LSE] = {&global_settings.lse_color, LANG_SELECTOR_END_COLOR},
+     [COLOR_LST] = {&global_settings.lst_color, LANG_SELECTOR_TEXT_COLOR},
+     [COLOR_SEP] = {&global_settings.list_separator_color, LANG_LIST_SEPARATOR_COLOR},
++    [COLOR_CF_BG] = {&global_settings.coverflow_bg_color, LANG_COVERFLOW_BG_COLOUR},
++    [COLOR_CF_FG] = {&global_settings.coverflow_fg_color, LANG_COVERFLOW_FG_COLOUR},
+ };
+ 
+ /**
+@@ -101,6 +105,10 @@ static int set_color_func(void* color)
+         banned_color = *colors[COLOR_FG].setting;
+     else if (c == COLOR_FG || c == COLOR_SEP)
+         banned_color = *colors[COLOR_BG].setting;
++    else if (c == COLOR_CF_BG)
++        banned_color = *colors[COLOR_CF_FG].setting;
++    else if (c == COLOR_CF_FG)
++        banned_color = *colors[COLOR_CF_BG].setting;
+ 
+     old_color = *colors[c].setting;
+     res = (int)set_color(&screens[SCREEN_MAIN],str(colors[c].lang_id),
+@@ -122,6 +130,7 @@ static int reset_color(void)
+     global_settings.lse_color = LCD_DEFAULT_BG;
+     global_settings.lst_color = LCD_DEFAULT_FG;
+     global_settings.list_separator_color = LCD_DARKGRAY;
++    global_settings.coverflow_colours = 0;
+     global_settings.colors_file[0] = '-';
+     global_settings.colors_file[1] = '\0';
+ 
+@@ -143,6 +152,15 @@ MENUITEM_FUNCTION_W_PARAM(set_lst_col, 0, ID2P(LANG_SELECTOR_TEXT_COLOR),
+                           set_color_func, (void*)COLOR_LST, NULL, Icon_NOICON);
+ MENUITEM_FUNCTION_W_PARAM(set_sep_col, 0, ID2P(LANG_LIST_SEPARATOR_COLOR),
+                           set_color_func, (void*)COLOR_SEP, NULL, Icon_NOICON);
++MENUITEM_SETTING(cf_colours, &global_settings.coverflow_colours, NULL);
++MENUITEM_FUNCTION_W_PARAM(set_cf_bg_col, 0, ID2P(LANG_COVERFLOW_BG_COLOUR),
++                          set_color_func, (void*)COLOR_CF_BG, NULL, Icon_NOICON);
++MENUITEM_FUNCTION_W_PARAM(set_cf_fg_col, 0, ID2P(LANG_COVERFLOW_FG_COLOUR),
++                          set_color_func, (void*)COLOR_CF_FG, NULL, Icon_NOICON);
++MAKE_MENU(cf_colour_settings, ID2P(LANG_COVERFLOW_COLOURS),
++            NULL, Icon_NOICON,
++            &cf_colours, &set_cf_bg_col, &set_cf_fg_col
++         );
+ MENUITEM_FUNCTION(reset_colors, 0, ID2P(LANG_RESET_COLORS),
+                   reset_color, NULL, Icon_NOICON);
+ 
+@@ -155,7 +173,7 @@ MAKE_MENU(lss_settings, ID2P(LANG_SELECTOR_COLOR_MENU),
+ MAKE_MENU(colors_settings, ID2P(LANG_COLORS_MENU),
+             NULL, Icon_Display_menu,
+             &lss_settings,  &set_sep_col,
+-            &set_bg_col, &set_fg_col, &reset_colors
++            &set_bg_col, &set_fg_col, &cf_colour_settings, &reset_colors
+          );
+ 
+ #endif /* HAVE_LCD_COLOR */
+diff --git a/apps/misc.h b/apps/misc.h
+index aef7b9b27..fb0e4e0cf 100644
+--- a/apps/misc.h
++++ b/apps/misc.h
+@@ -217,7 +217,8 @@ enum current_activity {
+     ACTIVITY_SHORTCUTSMENU,
+     ACTIVITY_ID3SCREEN,
+     ACTIVITY_USBSCREEN,
+-    ACTIVITY_IAPSCREEN
++    ACTIVITY_IAPSCREEN,
++    ACTIVITY_COVERFLOW  /* the Cover Flow (PictureFlow) album view; %cs=23 */
+ };
+ 
+ /* custom string representation of activity */
+diff --git a/apps/plugin.c b/apps/plugin.c
+index 9964c054f..870d171b9 100644
+--- a/apps/plugin.c
++++ b/apps/plugin.c
+@@ -877,6 +877,8 @@ static const struct plugin_api rockbox_api = {
+ 
+     /* new stuff at the end, sort into place next time
+        the API gets incompatible */
++    push_current_activity,
++    pop_current_activity,
+ };
+ 
+ static int plugin_buffer_handle;
+diff --git a/apps/plugin.h b/apps/plugin.h
+index 30b36b578..bc33c0886 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -186,7 +186,9 @@ int plugin_open(const char *plugin, const char *parameter);
+  * silently misread every action from ACTION_TREE_ROOT_INIT onward --
+  * wrong keymaps in every plugin, with no diagnostic, for anyone who
+  * updated rockbox.ipod without also updating .rockbox/rocks/. */
+-#define PLUGIN_API_VERSION 281
++/* 282: push_current_activity/pop_current_activity, so Cover Flow can
++ * report ACTIVITY_COVERFLOW to skins (%cs). */
++#define PLUGIN_API_VERSION 282
+ 
+ /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
+ 
+@@ -1040,6 +1042,8 @@ struct plugin_api {
+ 
+     /* new stuff at the end, sort into place next time
+        the API gets incompatible */
++    void (*push_current_activity)(enum current_activity screen);
++    void (*pop_current_activity)(void);
+ };
+ 
+ /* plugin header */
+diff --git a/apps/plugins/pictureflow/pictureflow.c b/apps/plugins/pictureflow/pictureflow.c
+index e2ead5a28..9115889fd 100644
+--- a/apps/plugins/pictureflow/pictureflow.c
++++ b/apps/plugins/pictureflow/pictureflow.c
+@@ -236,6 +236,8 @@ static pix_t pf_fg_color;     /* theme foreground, replaces G_BRIGHT(255) */
+ static pix_t pf_lss_color;    /* selector start color for gradient */
+ static pix_t pf_lse_color;    /* selector end color for gradient */
+ static pix_t pf_lst_color;    /* selector text color */
++static pix_t pf_panel_bg;     /* track popup body: the theme's own colours, */
++static pix_t pf_panel_fg;     /* even when Cover Flow has custom colours */
+ 
+ /* Pre-extracted RGB565 channel masks for fade_color() performance */
+ static unsigned int pf_bg_rb;  /* pf_bg_color & 0xf81f */
+@@ -355,8 +357,13 @@ struct pf_config_t
+      int transition_speed;
+ 
+      bool text_crossfade;
++
++     int track_list_style; /* TRACK_LIST_POPUP or TRACK_LIST_FULL */
+ };
+ 
++#define TRACK_LIST_POPUP 0  /* stock iPod style panel over the covers */
++#define TRACK_LIST_FULL  1  /* full screen list (Rockpod) */
++
+ struct pf_index_t {
+     uint32_t            header; /*INDEX_HDR*/
+     uint16_t            artist_ct;
+@@ -435,6 +442,7 @@ struct track_data {
+     uint32_t sort;
+     int name_idx;       /* offset to the track name */
+     long seek;
++    long length;        /* milliseconds, 0 if unknown */
+ #if PF_PLAYBACK_CAPABLE
+     /* offset to the filename in the string, needed for playlist generation */
+     int filename_idx;
+@@ -505,6 +513,12 @@ static char* show_album_name_conf[] =
+     "both bottom",
+ };
+ 
++static char* track_list_style_conf[] =
++{
++    "popup",
++    "full screen",
++};
++
+ enum sort_albums_by_values {
+     SORT_BY_ARTIST_AND_NAME = 0,
+     SORT_BY_ARTIST_AND_YEAR,
+@@ -568,7 +582,9 @@ static struct configdata config[] =
+     { TYPE_INT, 100, 400, { .int_p = &pf_cfg.scroll_speed }, "scroll speed", NULL },
+     { TYPE_INT, 100, 400, { .int_p = &pf_cfg.transition_speed }, "transition speed",
+       NULL },
+-    { TYPE_BOOL, 0, 1, { .bool_p = &pf_cfg.text_crossfade }, "text crossfade", NULL }
++    { TYPE_BOOL, 0, 1, { .bool_p = &pf_cfg.text_crossfade }, "text crossfade", NULL },
++    { TYPE_ENUM, 0, 2, { .int_p = &pf_cfg.track_list_style }, "track list style",
++      track_list_style_conf },
+ };
+ 
+ #define CONFIG_NUM_ITEMS (sizeof(config) / sizeof(struct configdata))
+@@ -772,6 +788,7 @@ static void config_set_defaults(struct pf_config_t *cfg)
+      cfg->scroll_speed = 200;
+      cfg->transition_speed = 200;
+      cfg->text_crossfade = true;
++     cfg->track_list_style = TRACK_LIST_POPUP;
+ }
+ 
+ static inline PFreal fmul(PFreal a, PFreal b)
+@@ -2050,6 +2067,7 @@ static void create_track_index(const int slide_index)
+     {
+         int disc_num = rb->tagcache_get_numeric(&tcs, tag_discnumber);
+         int track_num = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
++        long length = rb->tagcache_get_numeric(&tcs, tag_length);
+         disc_num = disc_num > 0 ? disc_num : 0;
+         track_num = track_num > 0 ? track_num : 0;
+         int fn_idx = 1 + pf_tcs_retrieve_track_title(string_index, disc_num, track_num);
+@@ -2075,6 +2093,7 @@ static void create_track_index(const int slide_index)
+         pf_tracks.index->sort += pf_tracks.count;
+         pf_tracks.index->name_idx = string_index;
+         pf_tracks.index->seek = tcs.result_seek;
++        pf_tracks.index->length = length > 0 ? length : 0;
+ #if PF_PLAYBACK_CAPABLE
+         pf_tracks.index->filename_idx = fn_idx + string_index;
+         string_index += (fn_idx + fn_len);
+@@ -3761,9 +3780,17 @@ static void update_scroll_animation(void)
+ /**
+   Cleanup the plugin
+ */
++static bool activity_pushed = false;
++static void popup_unload_font(void);
+ static void cleanup(void)
+ {
+     wants_to_quit = true;
++    popup_unload_font();
++    if (activity_pushed)
++    {
++        rb->pop_current_activity();
++        activity_pushed = false;
++    }
+     if (buf_ctx_locked)
+         buf_ctx_unlock();
+ 
+@@ -3809,7 +3836,8 @@ static int display_settings_menu(void)
+                         "Show Statusbar",
+                         "Scroll Speed %",
+                         "Transition Speed %",
+-                        "Text Crossfade");
++                        "Text Crossfade",
++                        "Track List");
+ 
+     do {
+         selection=rb->do_menu(&display_menu, &selection, NULL, false);
+@@ -3886,6 +3914,23 @@ static int display_settings_menu(void)
+             case 9:
+                 rb->set_bool("Text Crossfade", &pf_cfg.text_crossfade);
+                 break;
++            case 10:
++            {
++                static const struct opt_items style_options[] = {
++                    { "Popup", -1 },
++                    { "Full Screen", -1 },
++                };
++                old_val = pf_cfg.track_list_style;
++                rb->set_option("Track List", &pf_cfg.track_list_style, RB_INT,
++                               style_options, 2, NULL);
++                if (old_val != pf_cfg.track_list_style)
++                {
++                    reset_track_list();
++                    if (pf_state == pf_show_tracks)
++                        skip_animation_to_show_tracks();
++                }
++                break;
++            }
+             case MENU_ATTACHED_USB:
+                 return PLUGIN_USB_CONNECTED;
+         }
+@@ -4098,7 +4143,10 @@ static int main_menu(void)
+ #define ZOOMIN_FRAME_COUNT  10
+ #define ZOOMIN_FRAME_DIST   -10
+ #define ZOOMIN_FRAME_ANGLE  2
+-#define ZOOMIN_FRAME_FADE   25
++/* the full-screen track list fades the side covers out; the popup only
++ * dims them, so they stay visible at its edges as on the iPod */
++#define ZOOMIN_FRAME_FADE   (popup_mode() ? 9 : 25)
++static bool popup_mode(void);
+ 
+ #define ROTATE_FRAME_COUNT  8
+ #define ROTATE_FRAME_ANGLE  30
+@@ -4294,6 +4342,67 @@ static void track_list_yh(int char_height)
+     }
+ }
+ 
++/* ---- stock-style track popup -------------------------------------------
++ * A panel over the covers, as on the iPod classic and nano: a header in
++ * the selector colours with the album and artist, then the tracks on the
++ * theme's own background with their durations on the right.  It uses
++ * "cover flow font" when the theme sets one, else the UI font.
++ */
++#define POPUP_MARGIN_Y 6
++#define POPUP_PAD      6
++static int popup_font = FONT_UI;
++static bool popup_font_loaded = false;
++
++static bool popup_mode(void)
++{
++    return pf_cfg.track_list_style == TRACK_LIST_POPUP;
++}
++
++static void popup_load_font(void)
++{
++    const char *name = rb->global_settings->coverflow_font;
++    if (popup_font_loaded || !name[0] || name[0] == '-')
++        return;
++    char path[MAX_PATH];
++    rb->snprintf(path, sizeof(path), FONT_DIR "/%s.fnt", name);
++    int id = rb->font_load(path);
++    if (id >= 0)
++    {
++        popup_font = id;
++        popup_font_loaded = true;
++    }
++}
++
++static void popup_unload_font(void)
++{
++    if (popup_font_loaded)
++        rb->font_unload(popup_font);
++    popup_font = FONT_UI;
++    popup_font_loaded = false;
++}
++
++struct popup_geom {
++    int x, y, w, h;     /* panel, in pf_vp coordinates */
++    int fh;             /* font height */
++    int header_h;
++    int row_h;
++    int rows;           /* track rows that fit */
++};
++
++static void popup_geometry(struct popup_geom *g)
++{
++    g->fh = rb->font_get(popup_font)->height;
++    g->w = LCD_WIDTH * 3 / 4;
++    g->x = (LCD_WIDTH - g->w) / 2;
++    g->y = POPUP_MARGIN_Y;
++    g->h = pf_height - 2 * POPUP_MARGIN_Y;
++    g->header_h = 2 * g->fh + 8;
++    g->row_h = g->fh + 6;
++    g->rows = (g->h - g->header_h - 2) / g->row_h;
++    if (g->rows < 1)
++        g->rows = 1;
++}
++
+ /**
+     Reset the track list after a album change
+  */
+@@ -4301,6 +4410,16 @@ void reset_track_list(void)
+ {
+     int char_height = rb->screens[SCREEN_MAIN]->getcharheight();
+     int total_height;
++    if (popup_mode())
++    {
++        struct popup_geom g;
++        popup_geometry(&g);
++        pf_tracks.list_visible = MIN(g.rows, pf_tracks.count);
++        pf_tracks.list_start = 0;
++        pf_tracks.sel = 0;
++        pf_tracks.last_sel = -1;
++        return;
++    }
+     track_list_yh(char_height);
+     pf_tracks.list_visible =
+                          fmin( pf_tracks.list_h/char_height , pf_tracks.count );
+@@ -4342,6 +4461,193 @@ static void show_track_list_loading(void)
+     pf_clear_display();
+ }
+ 
++#ifdef HAVE_LCD_COLOR
++/* a + (b - a) * t / 256, per channel */
++static unsigned popup_mix(unsigned a, unsigned b, int t)
++{
++    int r = RGB_UNPACK_RED(a)   + (RGB_UNPACK_RED(b)   - RGB_UNPACK_RED(a))   * t / 256;
++    int g = RGB_UNPACK_GREEN(a) + (RGB_UNPACK_GREEN(b) - RGB_UNPACK_GREEN(a)) * t / 256;
++    int bl = RGB_UNPACK_BLUE(a) + (RGB_UNPACK_BLUE(b)  - RGB_UNPACK_BLUE(a))  * t / 256;
++    return LCD_RGBPACK(r, g, bl);
++}
++
++static void popup_gradient(int x, int y, int w, int h, unsigned top, unsigned bottom)
++{
++    for (int i = 0; i < h; i++)
++    {
++        mylcd_set_foreground(popup_mix(top, bottom, h > 1 ? i * 256 / (h - 1) : 0));
++        mylcd_hline(x, x + w - 1, y + i);
++    }
++}
++#endif
++
++/* Text clipped to the box x..x+w (pf_vp coordinates), drawn in the popup
++ * font. xoff shifts it left, for scrolling; right aligns it instead. */
++static void popup_text(int x, int y, int w, int h, const char *str,
++                       unsigned colour, int xoff, bool right)
++{
++    struct viewport vp = pf_vp;
++    vp.x = pf_vp.x + x;
++    vp.y = pf_vp.y + y;
++    vp.width = w;
++    vp.height = h;
++    vp.font = popup_font;
++    rb->lcd_set_viewport(&vp);
++    mylcd_set_drawmode(DRMODE_FG);
++#ifdef HAVE_LCD_COLOR
++    mylcd_set_foreground(colour);
++#else
++    (void)colour;
++#endif
++    int tx = -xoff;
++    if (right)
++        tx = w - rb->font_getstringsize(str, NULL, NULL, popup_font);
++    mylcd_putsxy(tx, 0, str);
++    rb->lcd_set_viewport(&pf_vp);
++}
++
++/* Horizontal offset for the selected row's text: wait a second, glide to
++ * the end, wait, glide back. */
++static int popup_scroll_offset(int overflow, long since)
++{
++    if (overflow <= 0)
++        return 0;
++    const int speed = 40;                      /* pixels per second */
++    long travel = (long)overflow * HZ / speed; /* ticks for one glide */
++    long period = 2 * (HZ + travel);
++    long ph = since % period;
++    if (ph < HZ)
++        return 0;
++    ph -= HZ;
++    if (ph < travel)
++        return ph * overflow / travel;
++    ph -= travel;
++    if (ph < HZ)
++        return overflow;
++    ph -= HZ;
++    return overflow - ph * overflow / travel;
++}
++
++static void popup_format_time(char *buf, size_t sz, long ms)
++{
++    long s = (ms + 500) / 1000;
++    if (s >= 3600)
++        rb->snprintf(buf, sz, "%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
++    else
++        rb->snprintf(buf, sz, "%ld:%02ld", s / 60, s % 60);
++}
++
++static void draw_track_popup(void)
++{
++    static int scroll_sel = -1;
++    static long scroll_tick;
++    struct popup_geom g;
++    popup_geometry(&g);
++
++#ifdef HAVE_LCD_COLOR
++    const unsigned body = pf_panel_bg, text = pf_panel_fg;
++    const unsigned border = popup_mix(pf_panel_bg, pf_panel_fg, 96);
++    const unsigned separator = popup_mix(pf_panel_bg, pf_panel_fg, 30);
++    const unsigned shadow = popup_mix(pf_bg_color, LCD_BLACK, 110);
++#else
++    const unsigned body = 0, text = 0, border = 0, separator = 0, shadow = 0;
++#endif
++    mylcd_set_drawmode(DRMODE_SOLID);
++
++    /* drop shadow, frame, body */
++#ifdef HAVE_LCD_COLOR
++    mylcd_set_foreground(shadow);
++    mylcd_fillrect(g.x + 3, g.y + g.h, g.w, 3);
++    mylcd_fillrect(g.x + g.w, g.y + 3, 3, g.h);
++    mylcd_set_foreground(border);
++#else
++    mylcd_set_foreground(G_BRIGHT(160));
++#endif
++    mylcd_drawrect(g.x - 1, g.y - 1, g.w + 2, g.h + 2);
++#ifdef HAVE_LCD_COLOR
++    mylcd_set_foreground(body);
++#else
++    mylcd_set_foreground(G_BRIGHT(255));
++#endif
++    mylcd_fillrect(g.x, g.y, g.w, g.h);
++
++    /* header: album and artist on the selector colours */
++    int slide = center_slide.slide_index;
++#ifdef HAVE_LCD_COLOR
++    popup_gradient(g.x, g.y, g.w, g.header_h, pf_lss_color, pf_lse_color);
++    mylcd_set_foreground(border);
++    mylcd_hline(g.x, g.x + g.w - 1, g.y + g.header_h - 1);
++    const unsigned htext = pf_lst_color;
++#else
++    const unsigned htext = 0;
++#endif
++    int inner = g.w - 2 * POPUP_PAD;
++    if (pf_idx.album_index[slide].seek != pf_idx.album_untagged_seek)
++        popup_text(g.x + POPUP_PAD, g.y + 3, inner, g.fh,
++                   get_album_name(slide), htext, 0, false);
++    popup_text(g.x + POPUP_PAD, g.y + 4 + g.fh, inner, g.fh,
++               get_album_artist(slide), htext, 0, false);
++
++    /* tracks */
++    if (pf_tracks.sel != scroll_sel)
++    {
++        scroll_sel = pf_tracks.sel;
++        scroll_tick = *rb->current_tick;
++    }
++    int y = g.y + g.header_h;
++    char time[16];
++    for (int i = pf_tracks.list_start;
++         i < pf_tracks.list_start + pf_tracks.list_visible && i < pf_tracks.count;
++         i++, y += g.row_h)
++    {
++        bool selected = (i == pf_tracks.sel) && !show_tracks_while_browsing;
++        unsigned colour = text;
++#ifdef HAVE_LCD_COLOR
++        if (selected)
++        {
++            popup_gradient(g.x, y, g.w, g.row_h, pf_lss_color, pf_lse_color);
++            colour = pf_lst_color;
++        }
++        else
++        {
++            mylcd_set_foreground(separator);
++            mylcd_hline(g.x, g.x + g.w - 1, y + g.row_h - 1);
++        }
++#else
++        if (selected)
++        {
++            mylcd_set_foreground(G_BRIGHT(96));
++            mylcd_fillrect(g.x, y, g.w, g.row_h);
++            colour = 0;
++        }
++#endif
++        int ty = y + (g.row_h - g.fh) / 2;
++        int time_w = 0;
++        if (pf_tracks.index[i].length > 0)
++        {
++            popup_format_time(time, sizeof(time), pf_tracks.index[i].length);
++            time_w = rb->font_getstringsize(time, NULL, NULL, popup_font);
++            popup_text(g.x + g.w - POPUP_PAD - time_w, ty, time_w, g.fh,
++                       time, colour, 0, true);
++        }
++        int name_w = inner - (time_w ? time_w + 2 * POPUP_PAD : 0);
++        char *name = get_track_name(i);
++        int xoff = 0;
++        if (selected)
++        {
++            int tw = rb->font_getstringsize(name, NULL, NULL, popup_font);
++            xoff = popup_scroll_offset(tw - name_w,
++                                       *rb->current_tick - scroll_tick);
++        }
++        popup_text(g.x + POPUP_PAD, ty, name_w, g.fh, name, colour, xoff, false);
++    }
++    mylcd_set_drawmode(DRMODE_FG);
++#ifdef HAVE_LCD_COLOR
++    mylcd_set_background(pf_bg_color);
++    mylcd_set_foreground(pf_fg_color);
++#endif
++}
++
+ /**
+   Display the list of tracks
+  */
+@@ -4369,6 +4675,13 @@ static bool show_track_list(void)
+         }
+         reset_track_list();
+     }
++    if (popup_mode())
++    {
++        /* the covers stay in view behind the panel */
++        render_all_slides();
++        draw_track_popup();
++        return true;
++    }
+     int titletxt_w, titletxt_x, color, titletxt_h;
+     titletxt_h = rb->screens[SCREEN_MAIN]->getcharheight();
+ 
+@@ -4752,6 +5065,8 @@ static void draw_album_text(void)
+ 
+     if (pf_cfg.show_album_name == ALBUM_NAME_HIDE)
+         return;
++    if (popup_mode() && pf_state == pf_show_tracks)
++        return; /* the popup header shows them */
+ 
+     static int prev_albumtxt_index = -1;
+     static bool prev_show_year = false;
+@@ -4901,8 +5216,19 @@ static bool init(void)
+     pf_display_offs = DISPLAY_OFFS;
+ 
+ #ifdef HAVE_LCD_COLOR
+-    pf_bg_color = (pix_t)rb->global_settings->bg_color;
+-    pf_fg_color = (pix_t)rb->global_settings->fg_color;
++    pf_panel_bg = (pix_t)rb->global_settings->bg_color;
++    pf_panel_fg = (pix_t)rb->global_settings->fg_color;
++    if (rb->global_settings->coverflow_colours == 1)
++    {
++        /* the theme gives Cover Flow colours of its own */
++        pf_bg_color = (pix_t)rb->global_settings->coverflow_bg_color;
++        pf_fg_color = (pix_t)rb->global_settings->coverflow_fg_color;
++    }
++    else
++    {
++        pf_bg_color = pf_panel_bg;
++        pf_fg_color = pf_panel_fg;
++    }
+     pf_lss_color = (pix_t)rb->global_settings->lss_color;
+     pf_lse_color = (pix_t)rb->global_settings->lse_color;
+     pf_lst_color = (pix_t)rb->global_settings->lst_color;
+@@ -5270,7 +5596,9 @@ static int pictureflow_main(void)
+ #endif
+             FOR_NB_SCREENS(i)
+                 rb->viewportmanager_theme_enable(i, true, NULL);
++            rb->push_current_activity(ACTIVITY_PLUGIN);
+             ret = main_menu();
++            rb->pop_current_activity();
+             FOR_NB_SCREENS(i)
+                 rb->viewportmanager_theme_undo(i, false);
+             rb->sb_set_persistent_title("Cover Flow", Icon_NOICON, SCREEN_MAIN);
+@@ -5383,7 +5711,15 @@ static int pictureflow_main(void)
+             break;
+ #if PF_PLAYBACK_CAPABLE
+         case PF_CONTEXT:
+-            if (pf_state == pf_idle || pf_state == pf_scrolling ||
++            if (popup_mode() && (pf_state == pf_idle || pf_state == pf_scrolling))
++            {
++                /* long press on a cover: the album's track popup, as on
++                 * the iPod; a long press inside it opens the menu below */
++                if (pf_state == pf_scrolling)
++                    set_current_slide(target);
++                pf_state = pf_cover_in;
++            }
++            else if (pf_state == pf_idle || pf_state == pf_scrolling ||
+                 pf_state == pf_show_tracks || pf_state == pf_cover_out)
+             {
+                 if ( pf_state == pf_scrolling)
+@@ -5396,7 +5732,9 @@ static int pictureflow_main(void)
+ 
+                 if (context_menu_ready())
+                 {
++                    rb->push_current_activity(ACTIVITY_PLUGIN);
+                     ret = context_menu();
++                    rb->pop_current_activity();
+                     context_menu_cleanup();
+                     if ( ret != 0 ) return ret;
+                 }
+@@ -5469,6 +5807,9 @@ enum plugin_status plugin_start(const void *parameter)
+         return PLUGIN_OK;
+     }
+     atexit(cleanup);
++    rb->push_current_activity(ACTIVITY_COVERFLOW);
++    activity_pushed = true;
++    popup_load_font();
+ 
+     if (init())
+     {
+@@ -5514,5 +5855,11 @@ enum plugin_status plugin_start(const void *parameter)
+             ret = PLUGIN_OK;
+         }
+     }
++    popup_unload_font();
++    if (activity_pushed)
++    {
++        rb->pop_current_activity();
++        activity_pushed = false;
++    }
+     return ret;
+ }
+diff --git a/apps/settings.h b/apps/settings.h
+index b566163d9..55486fdfe 100644
+--- a/apps/settings.h
++++ b/apps/settings.h
+@@ -647,6 +647,10 @@ struct user_settings
+     int lse_color; /* end color for the selector gradient */
+     int lst_color; /* color of the text for the selector */
+     unsigned char colors_file[MAX_FILENAME+1];
++    /* Cover Flow: 0 = use the theme colours, 1 = use the two below */
++    int coverflow_colours;
++    int coverflow_bg_color;
++    int coverflow_fg_color;
+ #endif
+ 
+     int browser_default;        /* Default browser when accessed from WPS */
+@@ -720,6 +724,7 @@ struct user_settings
+     unsigned char icon_file[MAX_FILENAME+1];
+     unsigned char viewers_icon_file[MAX_FILENAME+1];
+     unsigned char font_file[MAX_FILENAME+1]; /* last font */
++    unsigned char coverflow_font[MAX_FILENAME+1]; /* Cover Flow track list, "-" = UI font */
+     int glyphs_to_cache; /* default font allocation size in glyphs */
+ #ifdef HAVE_REMOTE_LCD
+     unsigned char remote_font_file[MAX_FILENAME+1]; /* last font */
+diff --git a/apps/settings_list.c b/apps/settings_list.c
+index b1192d266..699faac80 100644
+--- a/apps/settings_list.c
++++ b/apps/settings_list.c
+@@ -1461,6 +1461,13 @@ const struct settings_list settings[] = {
+         INT(DEFAULT_THEME_SELECTOR_END),"line selector end color",UNUSED},
+     {F_T_INT|F_RGB|F_THEMESETTING ,&global_settings.lst_color,-1,
+         INT(DEFAULT_THEME_SELECTOR_TEXT),"line selector text color",UNUSED},
++    CHOICE_SETTING(F_THEMESETTING, coverflow_colours, LANG_COVERFLOW_COLOURS, 0,
++                   "cover flow colours", "theme,custom", NULL, 2,
++                   ID2P(LANG_COVERFLOW_SAME_AS_THEME), ID2P(LANG_CHANNEL_CUSTOM)),
++    {F_T_INT|F_RGB|F_THEMESETTING ,&global_settings.coverflow_bg_color,-1,
++        INT(LCD_BLACK),"cover flow background color",UNUSED},
++    {F_T_INT|F_RGB|F_THEMESETTING ,&global_settings.coverflow_fg_color,-1,
++        INT(LCD_WHITE),"cover flow foreground color",UNUSED},
+ 
+ #endif
+     /* more playback */
+@@ -2083,6 +2090,8 @@ const struct settings_list settings[] = {
+ #endif /* CONFIG_TUNER */
+     TEXT_SETTING(F_THEMESETTING|F_NEEDAPPLY, font_file, "font",
+                      DEFAULT_FONTNAME, FONT_DIR "/", ".fnt"),
++    TEXT_SETTING(F_THEMESETTING, coverflow_font, "cover flow font",
++                     "-", FONT_DIR "/", ".fnt"),
+     INT_SETTING(0, glyphs_to_cache, LANG_GLYPHS, DEFAULT_GLYPHS,
+                 "glyphs", UNIT_INT, MIN_GLYPHS, MAX_GLYPHS, 10,
+                 NULL, NULL, NULL),

@@ -471,6 +471,13 @@ def menu_icon(kind, size=22, col=MO_ACCENT):
         for r in (5.5, 9):
             d.arc([s(11 - r), s(6 - r), s(11 + r), s(6 + r)], 200, 340, fill=255, width=s(1.6))
         d.polygon([(s(11), s(7)), (s(15), s(20)), (s(7), s(20))], fill=255)
+    elif kind == "covers":   # Cover Flow: a cover between two tilted ones
+        d.polygon([(s(0.5), s(6)), (s(7), s(4.5)), (s(7), s(15.5)), (s(0.5), s(14))], fill=150)
+        d.polygon([(s(21.5), s(6)), (s(15), s(4.5)), (s(15), s(15.5)), (s(21.5), s(14))], fill=150)
+        d.rectangle([s(4.6), s(2.4), s(17.4), s(16.6)], fill=0)
+        d.rounded_rectangle([s(6), s(3.6), s(16), s(15.4)], radius=s(1), fill=255)
+        # reflection
+        d.rounded_rectangle([s(6), s(16.8), s(16), s(19.4)], radius=s(0.8), fill=110)
     return down(mask_fill(m, hexc(col)))
 
 
@@ -479,6 +486,7 @@ MODERN_ICON_MAP = {
     0: "note", 1: "folder", 2: "playlist", 9: "plugins", 10: "bookmark",
     17: "gear", 19: "gear", 20: "gear", 21: "mic", 23: "gear", 24: "info",
     25: "playcircle", 26: "gear", 28: "radio", 29: "folder", 30: "eq",
+    31: "covers",  # Icon_Rockbox: the main menu's Cover Flow (StockBox firmware)
 }
 
 

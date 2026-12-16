@@ -1,0 +1,23 @@
+From 8c639b7d10add2dd9a6e2cc4c65ca8190651221f Mon Sep 17 00:00:00 2001
+From: StockBox <stockbox@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:13:41 +0000
+Subject: [PATCH 3/4] iap tests: run the include check without -MMD so it works
+ with GCC
+
+---
+ apps/iap/test/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/iap/test/Makefile b/apps/iap/test/Makefile
+index df16feef0..af69ed041 100644
+--- a/apps/iap/test/Makefile
++++ b/apps/iap/test/Makefile
+@@ -151,7 +151,7 @@ all: check-includes $(BIN)
+ # BUTTON_REMOTE cases pass against the iPod Video header while the
+ # Classic's stayed broken. Check the path the preprocessor actually took.
+ check-includes:
+-	@dep=$$($(CC) $(CFLAGS) -M $(ROOT)/apps/iap/iap-lingo2.c 2>/dev/null); echo "$$dep" | grep -q '$(WANT_BUTTON_HDR)' || { echo "iap/test: $(TARGET) button-target.h did not resolve to $(WANT_BUTTON_HDR)" >&2; echo "$$dep" | tr ' ' '\n' | grep button-target >&2; exit 1; }; echo "$$dep" | grep -q '$(DENY_BUTTON_HDR)' && { echo "iap/test: $(TARGET) has the wrong button-target.h on the include path ($(DENY_BUTTON_HDR))" >&2; exit 1; }; true
++	@dep=$$($(CC) $(filter-out -MMD -MP,$(CFLAGS)) -M $(ROOT)/apps/iap/iap-lingo2.c 2>/dev/null); echo "$$dep" | grep -q '$(WANT_BUTTON_HDR)' || { echo "iap/test: $(TARGET) button-target.h did not resolve to $(WANT_BUTTON_HDR)" >&2; echo "$$dep" | tr ' ' '\n' | grep button-target >&2; exit 1; }; echo "$$dep" | grep -q '$(DENY_BUTTON_HDR)' && { echo "iap/test: $(TARGET) has the wrong button-target.h on the include path ($(DENY_BUTTON_HDR))" >&2; exit 1; }; true
+ 
+ test: check-includes $(BIN)
+ 	./$(BIN)

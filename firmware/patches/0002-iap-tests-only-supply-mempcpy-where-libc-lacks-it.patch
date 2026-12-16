@@ -1,0 +1,32 @@
+From c3b49ef5706e75f7a6aee506bd38f4a343ff62d1 Mon Sep 17 00:00:00 2001
+From: StockBox <stockbox@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:10:21 +0000
+Subject: [PATCH 2/4] iap tests: only supply mempcpy where libc lacks it
+
+---
+ apps/iap/test/stubs/host_prelude.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/apps/iap/test/stubs/host_prelude.h b/apps/iap/test/stubs/host_prelude.h
+index 5838f481e..88b1f7230 100644
+--- a/apps/iap/test/stubs/host_prelude.h
++++ b/apps/iap/test/stubs/host_prelude.h
+@@ -22,14 +22,17 @@
+ #define FILEFUNCTIONS_DECLARED
+ #define FILEFUNCTIONS_DEFINED
+ 
+-/* GNU extension used by firmware/include/string-extra.h, absent on macOS. */
++/* GNU extension used by firmware/include/string-extra.h, absent on macOS.
++ * glibc declares it already (with _GNU_SOURCE), so only supply it elsewhere. */
+ #ifndef HAVE_MEMPCPY
+ #define HAVE_MEMPCPY
++#ifndef __GLIBC__
+ static inline void *mempcpy(void *d, const void *s, size_t n)
+ {
+     memcpy(d, s, n);
+     return (char *)d + n;
+ }
+ #endif
++#endif
+ 
+ #endif

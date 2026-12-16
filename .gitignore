@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 screenshots-test/
 /build*/
+/stockbox-fw/

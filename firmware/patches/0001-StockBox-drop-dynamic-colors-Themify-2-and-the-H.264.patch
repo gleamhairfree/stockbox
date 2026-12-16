@@ -1,0 +1,2472 @@
+From 47434c870d138c7f62b944bda46f9e782d266767 Mon Sep 17 00:00:00 2001
+From: StockBox <stockbox@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:32:30 +0000
+Subject: [PATCH 1/4] StockBox: drop dynamic colors, Themify 2 and the H.264
+ proof of concept
+
+* Dynamic colors (album-art colours for skins, lists and PictureFlow):
+  skin_albumart_color.c/.h, the setting, the plugin API entry and the
+  hooks in the list and skin code are removed.  The status bar redraw
+  in gwps_leave_wps that the feature had replaced is restored, as
+  skins that draw into the backdrop layer rely on it.
+* Themify 2 support in the theme and display menus and skin parser.
+* apps/plugins/h264_poc.c, a diagnostic that writes SoC power and clock
+  registers and does not decode video.
+
+The repository's own files (README, themes/, screenshots/) are left as
+they are; the StockBox build packages only the themes it wants.
+---
+ .gitignore                                 |   7 +-
+ apps/SOURCES                               |   3 -
+ apps/gui/bitmap/list-skinned.c             |  25 -
+ apps/gui/bitmap/list.c                     |  40 +-
+ apps/gui/line.c                            |   9 +-
+ apps/gui/list.c                            |  24 -
+ apps/gui/skin_engine/skin_albumart_color.c | 579 -------------
+ apps/gui/skin_engine/skin_albumart_color.h |  65 --
+ apps/gui/skin_engine/skin_display.c        |  30 +-
+ apps/gui/skin_engine/skin_engine.c         |   5 -
+ apps/gui/skin_engine/skin_parser.c         |  20 -
+ apps/gui/skin_engine/skin_render.c         |  73 +-
+ apps/gui/skin_engine/wps_internals.h       |   7 -
+ apps/gui/statusbar-skinned.c               |  17 -
+ apps/gui/wps.c                             |   6 +
+ apps/lang/english.lang                     |  17 -
+ apps/menus/display_menu.c                  |   1 +
+ apps/menus/theme_menu.c                    |   6 -
+ apps/plugin.c                              |   4 -
+ apps/plugin.h                              |   3 -
+ apps/plugins/SOURCES                       |   3 -
+ apps/plugins/h264_poc.c                    | 929 ---------------------
+ apps/plugins/pictureflow/pictureflow.c     |  23 -
+ apps/settings.h                            |   3 -
+ apps/settings_list.c                       |   4 -
+ 25 files changed, 34 insertions(+), 1869 deletions(-)
+ delete mode 100644 apps/gui/skin_engine/skin_albumart_color.c
+ delete mode 100644 apps/gui/skin_engine/skin_albumart_color.h
+ delete mode 100644 apps/plugins/h264_poc.c
+
+diff --git a/.gitignore b/.gitignore
+index 7da26859d..17ab4db28 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,7 +1,5 @@
+ # /
+-/build-hw-*/
+-/build-hw/
+-/build-sim/
++/build*
+ /sim*
+ /output
+ *.elf
+@@ -321,6 +319,3 @@ __pycache__
+ 
+ # /utils/time-sync/
+ /utils/time-sync/time-sync
+-
+-# Debug notes
+-/notes/
+diff --git a/apps/SOURCES b/apps/SOURCES
+index e479fece6..23e06d3e0 100644
+--- a/apps/SOURCES
++++ b/apps/SOURCES
+@@ -143,9 +143,6 @@ recorder/albumart.c
+ #endif
+ #ifdef HAVE_LCD_COLOR
+ gui/color_picker.c
+-#ifdef HAVE_ALBUMART
+-gui/skin_engine/skin_albumart_color.c
+-#endif
+ #endif
+ 
+ #ifdef HAVE_RECORDING
+diff --git a/apps/gui/bitmap/list-skinned.c b/apps/gui/bitmap/list-skinned.c
+index 454010275..53fbcc8c3 100644
+--- a/apps/gui/bitmap/list-skinned.c
++++ b/apps/gui/bitmap/list-skinned.c
+@@ -40,7 +40,6 @@
+ #include "statusbar-skinned.h"
+ #include "skin_engine/skin_engine.h"
+ #include "skin_engine/skin_display.h"
+-#include "skin_engine/skin_albumart_color.h"
+ #include "appevents.h"
+ 
+ static struct listitem_viewport_cfg *listcfg[NB_SCREENS] = {NULL};
+@@ -194,9 +193,6 @@ bool skinlist_draw(struct screen *display, struct gui_synclist *list)
+         return false;
+ 
+     current_list = list;
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    dynamic_colors_check_extraction(-1);
+-#endif
+     wps.display = display;
+     wps.data = listcfg[screen]->data;
+     display_lines = skinlist_get_line_count(screen, list);
+@@ -205,14 +201,6 @@ bool skinlist_draw(struct screen *display, struct gui_synclist *list)
+         return false;
+ 
+     display->set_viewport(parent);
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    unsigned int dc_saved_fg = parent->fg_pattern;
+-    unsigned int dc_saved_bg = parent->bg_pattern;
+-    parent->fg_pattern = dynamic_colors_resolve(dc_saved_fg);
+-    parent->bg_pattern = dynamic_colors_resolve(dc_saved_bg);
+-    display->set_foreground(parent->fg_pattern);
+-    display->set_background(parent->bg_pattern);
+-#endif
+     display->clear_viewport();
+     current_item = list->selected_item;
+     current_nbitems = list->nb_items;
+@@ -265,15 +253,6 @@ bool skinlist_draw(struct screen *display, struct gui_synclist *list)
+                                    (listcfg[screen]->height*cur_line);
+             }
+             display->set_viewport(&skin_viewport->vp);
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-            /* Dynamic colors: resolve from stored originals */
+-            skin_viewport->vp.fg_pattern =
+-                dynamic_colors_resolve(skin_viewport->dc_orig_fg);
+-            skin_viewport->vp.bg_pattern =
+-                dynamic_colors_resolve(skin_viewport->dc_orig_bg);
+-            display->set_foreground(skin_viewport->vp.fg_pattern);
+-            display->set_background(skin_viewport->vp.bg_pattern);
+-#endif
+             /* Set images to not to be displayed */
+             struct skin_token_list *imglist = SKINOFFSETTOPTR(get_skin_buffer(wps.data), wps.data->images);
+             while (imglist)
+@@ -302,10 +281,6 @@ bool skinlist_draw(struct screen *display, struct gui_synclist *list)
+     }
+     current_column = -1;
+     current_row = -1;
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    parent->fg_pattern = dc_saved_fg;
+-    parent->bg_pattern = dc_saved_bg;
+-#endif
+     display->set_viewport(parent);
+     if (list_need_full_update() | skin_render_pending_update())
+     {
+diff --git a/apps/gui/bitmap/list.c b/apps/gui/bitmap/list.c
+index 17db15b8b..d195ad358 100644
+--- a/apps/gui/bitmap/list.c
++++ b/apps/gui/bitmap/list.c
+@@ -42,7 +42,6 @@
+ #include "statusbar-skinned.h"
+ #include "debug.h"
+ #include "line.h"
+-#include "../skin_engine/skin_albumart_color.h"
+ 
+ #define ICON_PADDING 1
+ #define ICON_PADDING_S "1"
+@@ -218,22 +217,6 @@ void list_draw(struct screen *display, struct gui_synclist *list)
+         callback_draw_item = _default_listdraw_fn;
+ 
+     struct viewport * last_vp = display->set_viewport(parent);
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    /* Trigger extraction if pending — uses last known AA slot from SBS.
+-     * This ensures colors are ready before list draws, even on first frame
+-     * (list_draw runs before SBS skin_render in the rendering order). */
+-    dynamic_colors_check_extraction(-1);
+-    unsigned int dc_saved_list_fg = parent->fg_pattern;
+-    unsigned int dc_saved_list_bg = parent->bg_pattern;
+-    parent->fg_pattern = dynamic_colors_resolve(global_settings.fg_color);
+-    parent->bg_pattern = dynamic_colors_resolve(global_settings.bg_color);
+-    if (parent->fg_pattern != dc_saved_list_fg ||
+-        parent->bg_pattern != dc_saved_list_bg)
+-    {
+-        display->set_foreground(parent->fg_pattern);
+-        display->set_background(parent->bg_pattern);
+-    }
+-#endif
+     display->clear_viewport();
+     if (!list->scroll_all)
+         display->scroll_stop_viewport(list_text_vp);
+@@ -396,12 +379,9 @@ void list_draw(struct screen *display, struct gui_synclist *list)
+             {
+                 /* Display gradient line selector */
+                 style = STYLE_GRADIENT;
+-                linedes.text_color = dynamic_colors_resolve(
+-                    list->selection_color->text_color);
+-                linedes.line_color = dynamic_colors_resolve(
+-                    list->selection_color->line_color);
+-                linedes.line_end_color = dynamic_colors_resolve(
+-                    list->selection_color->line_end_color);
++                linedes.text_color = list->selection_color->text_color;
++                linedes.line_color = list->selection_color->line_color;
++                linedes.line_end_color = list->selection_color->line_end_color;
+             }
+             else
+ #endif
+@@ -422,16 +402,16 @@ void list_draw(struct screen *display, struct gui_synclist *list)
+             {
+                 /* Display colour line selector */
+                 style = STYLE_COLORBAR;
+-                linedes.text_color = dynamic_colors_resolve(global_settings.lst_color);
+-                linedes.line_color = dynamic_colors_resolve(global_settings.lss_color);
++                linedes.text_color = global_settings.lst_color;
++                linedes.line_color = global_settings.lss_color;
+             }
+             else if (list->cursor_style == SYNCLIST_CURSOR_GRADIENT)
+             {
+                 /* Display gradient line selector */
+                 style = STYLE_GRADIENT;
+-                linedes.text_color = dynamic_colors_resolve(global_settings.lst_color);
+-                linedes.line_color = dynamic_colors_resolve(global_settings.lss_color);
+-                linedes.line_end_color = dynamic_colors_resolve(global_settings.lse_color);
++                linedes.text_color = global_settings.lst_color;
++                linedes.line_color = global_settings.lss_color;
++                linedes.line_end_color = global_settings.lse_color;
+             }
+ #endif
+             is_selected = true;
+@@ -466,10 +446,6 @@ void list_draw(struct screen *display, struct gui_synclist *list)
+ 
+         callback_draw_item(&list_info);
+     }
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    parent->fg_pattern = dc_saved_list_fg;
+-    parent->bg_pattern = dc_saved_list_bg;
+-#endif
+     display->set_viewport(parent);
+     if (list_need_full_update() | skin_render_pending_update())
+     {
+diff --git a/apps/gui/line.c b/apps/gui/line.c
+index 01f8b4e9e..39a87778a 100644
+--- a/apps/gui/line.c
++++ b/apps/gui/line.c
+@@ -32,9 +32,6 @@
+ #include "settings.h"
+ #include "debug.h"
+ #include "viewport.h"
+-#ifdef HAVE_LCD_COLOR
+-#include "skin_engine/skin_albumart_color.h"
+-#endif
+ #include "debug.h"
+ 
+ #ifdef HAVE_REMOTE_LCD
+@@ -316,14 +313,12 @@ static void style_line(struct screen *display,
+         int sep_height = MIN(line->separator_height, height);
+         display->set_drawmode(DRMODE_FG);
+ #ifdef HAVE_LCD_COLOR
+-        unsigned saved_sep_fg = display->get_foreground();
+-        display->set_foreground(dynamic_colors_resolve(
+-            global_settings.list_separator_color));
++        display->set_foreground(global_settings.list_separator_color);
+ #endif
+         display->fillrect(x, y + height - sep_height, width, sep_height);
+         bar_height -= sep_height;
+ #ifdef HAVE_LCD_COLOR
+-        display->set_foreground(saved_sep_fg);
++        display->set_foreground(global_settings.fg_color);
+ #endif
+     }
+ 
+diff --git a/apps/gui/list.c b/apps/gui/list.c
+index 0cd9b3785..8627d45ce 100644
+--- a/apps/gui/list.c
++++ b/apps/gui/list.c
+@@ -40,7 +40,6 @@
+ #include "viewport.h"
+ #include "appevents.h"
+ #include "statusbar-skinned.h"
+-#include "skin_engine/skin_albumart_color.h"
+ 
+ /* The minimum number of pending button events in queue before starting
+  * to limit list drawing interval.
+@@ -796,21 +795,6 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
+        && TIME_AFTER(current_tick, lists->scheduled_talk_tick))
+         /* scheduled postponed item announcement is due */
+         _gui_synclist_speak_item(lists);
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    {
+-        static bool was_fading = false;
+-        bool dc_active = dynamic_colors_fading() || dynamic_colors_pending();
+-        if (dc_active || was_fading)
+-        {
+-            was_fading = dc_active;
+-            if (action == ACTION_NONE)
+-            {
+-                gui_synclist_draw(lists);
+-                return true;
+-            }
+-        }
+-    }
+-#endif
+     return false;
+ }
+ 
+@@ -818,14 +802,6 @@ int list_do_action_timeout(struct gui_synclist *lists, int timeout)
+ /* Returns the lowest of timeout or the delay until a postponed
+    scheduled announcement is due (if any). */
+ {
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    if (dynamic_colors_fading() || dynamic_colors_pending())
+-    {
+-        int fade_timeout = HZ / 20;
+-        if (timeout > fade_timeout)
+-            timeout = fade_timeout;
+-    }
+-#endif
+     current_lists = lists;
+     add_event_ex(GUI_EVENT_NEED_UI_UPDATE, true, _lists_uiviewport_update_callback, NULL);
+     if(lists->scheduled_talk_tick)
+diff --git a/apps/gui/skin_engine/skin_albumart_color.c b/apps/gui/skin_engine/skin_albumart_color.c
+deleted file mode 100644
+index 5a04f2871..000000000
+--- a/apps/gui/skin_engine/skin_albumart_color.c
++++ /dev/null
+@@ -1,579 +0,0 @@
+-/***************************************************************************
+- *             __________               __   ___.
+- *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+- *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+- *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+- *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+- *                     \/            \/     \/    \/            \/
+- *
+- * Copyright (C) 2026 Rockbox contributors
+- *
+- * This program is free software; you can redistribute it and/or
+- * modify it under the terms of the GNU General Public License
+- * as published by the Free Software Foundation; either version 2
+- * of the License, or (at your option) any later version.
+- *
+- * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+- * KIND, either express or implied.
+- *
+- ****************************************************************************/
+-
+-#include "config.h"
+-
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-
+-#include <string.h>
+-#include "lcd.h"
+-#include "settings.h"
+-#include "kernel.h"
+-#include "audio.h"
+-#include "playback.h"
+-#include "buffering.h"
+-#include "appevents.h"
+-#include "skin_albumart_color.h"
+-
+-#define AA_FADE_DURATION  (HZ / 4)   /* 250ms */
+-#define HISTOGRAM_BUCKETS 4096
+-#define SAMPLE_STRIDE     4          /* sample every 4th pixel */
+-#define MIN_CONTRAST      100        /* minimum luminance contrast 0-255 */
+-#define SATURATION_BASE   8          /* base score for unsaturated colors */
+-#define NO_ART_TIMEOUT    HZ         /* 1s timeout before concluding no art */
+-
+-#ifndef MIN
+-#define MIN(a,b) ((a) < (b) ? (a) : (b))
+-#endif
+-#ifndef MAX
+-#define MAX(a,b) ((a) > (b) ? (a) : (b))
+-#endif
+-
+-struct dynamic_colors_cache {
+-    unsigned int dominant;       /* target bg color */
+-    unsigned int accent;         /* target fg color */
+-    unsigned int prev_dominant;  /* fade-start bg */
+-    unsigned int prev_accent;    /* fade-start fg */
+-    unsigned int theme_fg;       /* saved original theme fg */
+-    unsigned int theme_bg;       /* saved original theme bg */
+-    unsigned int theme_lss;      /* saved selector start color */
+-    unsigned int theme_lse;      /* saved selector end color */
+-    unsigned int theme_lst;      /* saved selector text color */
+-    unsigned int theme_sep;      /* saved list separator color */
+-    long fade_start_tick;
+-    long track_change_tick;      /* when TRACK_CHANGE fired */
+-    bool valid;                  /* have valid AA colors */
+-    bool fading;                 /* fade in progress */
+-    bool fading_out;             /* fading to defaults after disable/stop */
+-    bool was_enabled;            /* track setting state for toggle detection */
+-    bool needs_full_update;      /* set when fade completes for full redraw */
+-    bool needs_screen_clear;     /* set when fade completes to clear bg gaps */
+-};
+-
+-static struct dynamic_colors_cache cache;
+-static volatile bool needs_extraction;
+-static uint16_t histogram[HISTOGRAM_BUCKETS];
+-
+-static int compute_luminance(int r8, int g8, int b8)
+-{
+-    return (r8 * 77 + g8 * 150 + b8 * 29) >> 8;
+-}
+-
+-static unsigned int lerp_color(unsigned int c1, unsigned int c2, int t)
+-{
+-    /* t: 0..256, 0 = fully c1, 256 = fully c2 */
+-    int r1 = RGB_UNPACK_RED(c1);
+-    int g1 = RGB_UNPACK_GREEN(c1);
+-    int b1 = RGB_UNPACK_BLUE(c1);
+-    int r2 = RGB_UNPACK_RED(c2);
+-    int g2 = RGB_UNPACK_GREEN(c2);
+-    int b2 = RGB_UNPACK_BLUE(c2);
+-
+-    int r = r1 + (((r2 - r1) * t) >> 8);
+-    int g = g1 + (((g2 - g1) * t) >> 8);
+-    int b = b1 + (((b2 - b1) * t) >> 8);
+-
+-    return LCD_RGBPACK(r, g, b);
+-}
+-
+-static int fade_progress(void)
+-{
+-    long elapsed = current_tick - cache.fade_start_tick;
+-    if (elapsed <= 0)
+-        return 0;
+-    if (elapsed >= AA_FADE_DURATION)
+-        return 256;
+-    return (int)((elapsed * 256) / AA_FADE_DURATION);
+-}
+-
+-static void start_fade(unsigned int new_accent, unsigned int new_dominant,
+-                       bool to_defaults)
+-{
+-    /* Capture current effective colors as fade start */
+-    if (cache.fading || cache.fading_out)
+-    {
+-        int p = fade_progress();
+-        if (cache.fading_out)
+-        {
+-            cache.prev_accent = lerp_color(cache.prev_accent,
+-                                           cache.theme_fg, p);
+-            cache.prev_dominant = lerp_color(cache.prev_dominant,
+-                                             cache.theme_bg, p);
+-        }
+-        else
+-        {
+-            cache.prev_accent = lerp_color(cache.prev_accent,
+-                                           cache.accent, p);
+-            cache.prev_dominant = lerp_color(cache.prev_dominant,
+-                                             cache.dominant, p);
+-        }
+-    }
+-    else if (cache.valid)
+-    {
+-        cache.prev_accent = cache.accent;
+-        cache.prev_dominant = cache.dominant;
+-    }
+-    else
+-    {
+-        cache.prev_accent = cache.theme_fg;
+-        cache.prev_dominant = cache.theme_bg;
+-    }
+-
+-    cache.accent = new_accent;
+-    cache.dominant = new_dominant;
+-    cache.fade_start_tick = current_tick;
+-    cache.fading = !to_defaults;
+-    cache.fading_out = to_defaults;
+-    cache.valid = true;
+-}
+-
+-static void extract_colors(const struct bitmap *bmp)
+-{
+-    if (!bmp->data || bmp->width <= 0 || bmp->height <= 0)
+-        return;
+-
+-    fb_data *pixels = (fb_data *)bmp->data;
+-    int width = bmp->width;
+-    int height = bmp->height;
+-    int total_pixels = width * height;
+-    int i;
+-
+-    memset(histogram, 0, sizeof(histogram));
+-
+-    /* Pass 1: build quantized histogram */
+-    for (i = 0; i < total_pixels; i += SAMPLE_STRIDE)
+-    {
+-        unsigned short px = (unsigned short)pixels[i];
+-        int r4 = (px >> 12) & 0xF;
+-        int g4 = (px >> 7) & 0xF;
+-        int b4 = (px >> 1) & 0xF;
+-        int bucket = (r4 << 8) | (g4 << 4) | b4;
+-        if (histogram[bucket] < UINT16_MAX)
+-            histogram[bucket]++;
+-    }
+-
+-    /* Find dominant bucket (skip near-black/near-white, prefer saturated) */
+-    int best_bucket = -1;
+-    unsigned int best_score = 0;
+-    int fallback_bucket = -1;
+-    uint16_t fallback_count = 0;
+-
+-    for (i = 0; i < HISTOGRAM_BUCKETS; i++)
+-    {
+-        if (histogram[i] == 0)
+-            continue;
+-
+-        int r4 = (i >> 8) & 0xF;
+-        int g4 = (i >> 4) & 0xF;
+-        int b4 = i & 0xF;
+-
+-        /* Track unfiltered best as fallback */
+-        if (histogram[i] > fallback_count)
+-        {
+-            fallback_count = histogram[i];
+-            fallback_bucket = i;
+-        }
+-
+-        /* Skip near-black and near-white */
+-        if (r4 < 2 && g4 < 2 && b4 < 2)
+-            continue;
+-        if (r4 > 13 && g4 > 13 && b4 > 13)
+-            continue;
+-        /* Skip very dark colors regardless of hue */
+-        int lum4 = (r4 * 5 + g4 * 9 + b4 * 2) >> 4;
+-        if (lum4 < 2)
+-            continue;
+-
+-        /* Score by count weighted by saturation (vibrant colors preferred) */
+-        int max_c = MAX(MAX(r4, g4), b4);
+-        int min_c = MIN(MIN(r4, g4), b4);
+-        int sat = max_c > 0 ? ((max_c - min_c) * 15) / max_c : 0;
+-        unsigned int score = (unsigned int)histogram[i]
+-                           * (sat + SATURATION_BASE) / SATURATION_BASE;
+-
+-        if (score > best_score)
+-        {
+-            best_score = score;
+-            best_bucket = i;
+-        }
+-    }
+-
+-    if (best_bucket < 0)
+-        best_bucket = fallback_bucket;
+-    if (best_bucket < 0)
+-        return; /* empty image? */
+-
+-    /* Pass 2: average full-precision RGB for dominant bucket */
+-    long sum_r = 0, sum_g = 0, sum_b = 0;
+-    int count = 0;
+-
+-    for (i = 0; i < total_pixels; i += SAMPLE_STRIDE)
+-    {
+-        unsigned short px = (unsigned short)pixels[i];
+-        int r4 = (px >> 12) & 0xF;
+-        int g4 = (px >> 7) & 0xF;
+-        int b4 = (px >> 1) & 0xF;
+-        int bucket = (r4 << 8) | (g4 << 4) | b4;
+-
+-        if (bucket == best_bucket)
+-        {
+-            sum_r += RGB_UNPACK_RED(px);
+-            sum_g += RGB_UNPACK_GREEN(px);
+-            sum_b += RGB_UNPACK_BLUE(px);
+-            count++;
+-        }
+-    }
+-
+-    int dom_r = count ? (int)(sum_r / count) : 0;
+-    int dom_g = count ? (int)(sum_g / count) : 0;
+-    int dom_b = count ? (int)(sum_b / count) : 0;
+-    unsigned int dominant = LCD_RGBPACK(dom_r, dom_g, dom_b);
+-    int dom_lum = compute_luminance(dom_r, dom_g, dom_b);
+-
+-    /* Find accent: best-scored bucket with sufficient contrast */
+-    int accent_bucket = -1;
+-    unsigned int accent_score = 0;
+-
+-    for (i = 0; i < HISTOGRAM_BUCKETS; i++)
+-    {
+-        if (histogram[i] == 0 || i == best_bucket)
+-            continue;
+-
+-        int r4 = (i >> 8) & 0xF;
+-        int g4 = (i >> 4) & 0xF;
+-        int b4 = i & 0xF;
+-
+-        /* Approximate 8-bit values from 4-bit */
+-        int r8 = (r4 << 4) | r4;
+-        int g8 = (g4 << 4) | g4;
+-        int b8 = (b4 << 4) | b4;
+-        int lum = compute_luminance(r8, g8, b8);
+-
+-        int contrast = dom_lum > lum ? dom_lum - lum : lum - dom_lum;
+-        if (contrast >= MIN_CONTRAST)
+-        {
+-            /* Score by count weighted by saturation */
+-            int max_c = MAX(MAX(r4, g4), b4);
+-            int min_c = MIN(MIN(r4, g4), b4);
+-            int sat = max_c > 0 ? ((max_c - min_c) * 15) / max_c : 0;
+-            unsigned int score = (unsigned int)histogram[i]
+-                               * (sat + SATURATION_BASE) / SATURATION_BASE;
+-
+-            if (score > accent_score)
+-            {
+-                accent_score = score;
+-                accent_bucket = i;
+-            }
+-        }
+-    }
+-
+-    int acc_r, acc_g, acc_b;
+-    unsigned int accent;
+-    if (accent_bucket >= 0)
+-    {
+-        /* Average full-precision RGB for accent bucket */
+-        sum_r = sum_g = sum_b = 0;
+-        count = 0;
+-        for (i = 0; i < total_pixels; i += SAMPLE_STRIDE)
+-        {
+-            unsigned short px = (unsigned short)pixels[i];
+-            int r4 = (px >> 12) & 0xF;
+-            int g4 = (px >> 7) & 0xF;
+-            int b4 = (px >> 1) & 0xF;
+-            int bucket = (r4 << 8) | (g4 << 4) | b4;
+-
+-            if (bucket == accent_bucket)
+-            {
+-                sum_r += RGB_UNPACK_RED(px);
+-                sum_g += RGB_UNPACK_GREEN(px);
+-                sum_b += RGB_UNPACK_BLUE(px);
+-                count++;
+-            }
+-        }
+-        acc_r = count ? (int)(sum_r / count) : 0;
+-        acc_g = count ? (int)(sum_g / count) : 0;
+-        acc_b = count ? (int)(sum_b / count) : 0;
+-        accent = LCD_RGBPACK(acc_r, acc_g, acc_b);
+-    }
+-    else
+-    {
+-        /* Hard fallback: dark dominant -> white text, light -> black */
+-        if (dom_lum < 128)
+-        {
+-            acc_r = 255; acc_g = 255; acc_b = 255;
+-        }
+-        else
+-        {
+-            acc_r = 0; acc_g = 0; acc_b = 0;
+-        }
+-        accent = LCD_RGBPACK(acc_r, acc_g, acc_b);
+-    }
+-
+-    /* Readability enforcement: scale accent to hit target luminance
+-     * while preserving hue (proportional channel scaling) */
+-    int acc_lum = compute_luminance(acc_r, acc_g, acc_b);
+-    int contrast = dom_lum > acc_lum ? dom_lum - acc_lum : acc_lum - dom_lum;
+-    if (contrast < MIN_CONTRAST)
+-    {
+-        int target_lum;
+-        if (dom_lum < 128)
+-            target_lum = MIN(dom_lum + MIN_CONTRAST, 255);
+-        else
+-            target_lum = MAX(dom_lum - MIN_CONTRAST, 0);
+-
+-        if (acc_lum > 0)
+-        {
+-            int scale = (target_lum * 256) / acc_lum;
+-            acc_r = MIN((acc_r * scale) >> 8, 255);
+-            acc_g = MIN((acc_g * scale) >> 8, 255);
+-            acc_b = MIN((acc_b * scale) >> 8, 255);
+-        }
+-        else
+-        {
+-            acc_r = target_lum;
+-            acc_g = target_lum;
+-            acc_b = target_lum;
+-        }
+-        accent = LCD_RGBPACK(acc_r, acc_g, acc_b);
+-    }
+-
+-    start_fade(accent, dominant, false);
+-}
+-
+-static void track_change_cb(unsigned short id, void *param)
+-{
+-    (void)param;
+-    needs_extraction = true;
+-    if (id == PLAYBACK_EVENT_TRACK_CHANGE)
+-        cache.track_change_tick = current_tick;
+-}
+-
+-static void save_all_theme_colors(void)
+-{
+-    cache.theme_fg  = global_settings.fg_color;
+-    cache.theme_bg  = global_settings.bg_color;
+-    cache.theme_lss = global_settings.lss_color;
+-    cache.theme_lse = global_settings.lse_color;
+-    cache.theme_lst = global_settings.lst_color;
+-    cache.theme_sep = global_settings.list_separator_color;
+-}
+-
+-void dynamic_colors_init(void)
+-{
+-    static bool events_registered = false;
+-
+-    memset(&cache, 0, sizeof(cache));
+-    save_all_theme_colors();
+-    cache.was_enabled = global_settings.dynamic_colors;
+-    needs_extraction = false;
+-
+-    if (!events_registered)
+-    {
+-        add_event(PLAYBACK_EVENT_TRACK_CHANGE, track_change_cb);
+-        add_event(PLAYBACK_EVENT_CUR_TRACK_READY, track_change_cb);
+-        events_registered = true;
+-    }
+-}
+-
+-void dynamic_colors_save_theme(void)
+-{
+-    save_all_theme_colors();
+-    /* Invalidate cached colors — they were for the old theme */
+-    cache.valid = false;
+-    cache.fading = false;
+-    cache.fading_out = false;
+-    cache.needs_screen_clear = false;
+-    needs_extraction = true;
+-}
+-
+-void dynamic_colors_check_extraction(int aa_slot)
+-{
+-    /* Remember valid AA slots from skin_render calls so list_draw
+-     * can trigger extraction with aa_slot = -1 (use last known) */
+-    static int last_aa_slot = -1;
+-    if (aa_slot >= 0)
+-        last_aa_slot = aa_slot;
+-    else
+-        aa_slot = last_aa_slot;
+-
+-    /* Detect playback stop — initiate fade to defaults */
+-    if (cache.valid && !cache.fading_out &&
+-        global_settings.dynamic_colors &&
+-        !(audio_status() & AUDIO_STATUS_PLAY))
+-    {
+-        start_fade(cache.theme_fg, cache.theme_bg, true);
+-    }
+-
+-    /* Detect setting toggle */
+-    bool enabled = global_settings.dynamic_colors;
+-    if (!enabled && cache.was_enabled && cache.valid && !cache.fading_out)
+-    {
+-        /* Setting just turned off — start fade to defaults */
+-        start_fade(cache.theme_fg, cache.theme_bg, true);
+-    }
+-    if (enabled && !cache.was_enabled)
+-    {
+-        /* Setting just turned on — try extraction */
+-        needs_extraction = true;
+-    }
+-    cache.was_enabled = enabled;
+-
+-    if (!needs_extraction)
+-        return;
+-    if (!enabled)
+-    {
+-        needs_extraction = false;
+-        return;
+-    }
+-    if (aa_slot < 0)
+-    {
+-        /* No known AA slot yet — can't extract */
+-        return;
+-    }
+-
+-    int handle = playback_current_aa_hid(aa_slot);
+-    if (handle >= 0)
+-    {
+-        struct bitmap *bmp;
+-        if (bufgetdata(handle, 0, (void *)&bmp) > 0)
+-            extract_colors(bmp);
+-        needs_extraction = false;
+-    }
+-    else
+-    {
+-        /* Art not available yet — check timeout */
+-        long elapsed = current_tick - cache.track_change_tick;
+-        if (elapsed > NO_ART_TIMEOUT)
+-        {
+-            /* No art for this track — fade to defaults */
+-            if (cache.valid && !cache.fading_out)
+-                start_fade(cache.theme_fg, cache.theme_bg, true);
+-            needs_extraction = false;
+-        }
+-        /* else: keep trying on next render */
+-    }
+-}
+-
+-/* Map a color to its dynamic equivalent using pre-computed effective colors.
+- * Matches against all 6 saved theme colors with role-based fallbacks. */
+-static unsigned int resolve_mapped(unsigned int original,
+-                                   unsigned int eff_accent,
+-                                   unsigned int eff_dominant)
+-{
+-    /* Primary colors: always mapped */
+-    if (original == cache.theme_fg)
+-        return eff_accent;
+-    if (original == cache.theme_bg)
+-        return eff_dominant;
+-
+-    /* Selector bar: default to accent (eye-catching highlight) */
+-    if (original == cache.theme_lss)
+-        return (cache.theme_lss == cache.theme_fg) ? eff_accent :
+-               (cache.theme_lss == cache.theme_bg) ? eff_dominant : eff_accent;
+-
+-    /* Selector text: should contrast with bar, default to dominant */
+-    if (original == cache.theme_lst)
+-        return (cache.theme_lst == cache.theme_bg) ? eff_dominant :
+-               (cache.theme_lst == cache.theme_fg) ? eff_accent : eff_dominant;
+-
+-    /* Selector gradient end: blend accent toward dominant */
+-    if (original == cache.theme_lse)
+-        return (cache.theme_lse == cache.theme_fg) ? eff_accent :
+-               (cache.theme_lse == cache.theme_bg) ? eff_dominant :
+-               lerp_color(eff_accent, eff_dominant, 64);
+-
+-    /* List separator: subtle line, blend dominant toward accent */
+-    if (original == cache.theme_sep)
+-        return lerp_color(eff_dominant, eff_accent, 64);
+-
+-    return original;
+-}
+-
+-unsigned int dynamic_colors_resolve(unsigned int original)
+-{
+-    /* Fade-out continues even after setting is toggled off */
+-    if (cache.fading_out)
+-    {
+-        int p = fade_progress();
+-        if (p >= 256)
+-        {
+-            cache.fading_out = false;
+-            cache.valid = false;
+-            cache.needs_full_update = true;
+-            cache.needs_screen_clear = true;
+-            return original;
+-        }
+-        return resolve_mapped(original,
+-            lerp_color(cache.prev_accent, cache.theme_fg, p),
+-            lerp_color(cache.prev_dominant, cache.theme_bg, p));
+-    }
+-
+-    if (!global_settings.dynamic_colors || !cache.valid)
+-        return original;
+-
+-    if (cache.fading)
+-    {
+-        int p = fade_progress();
+-        if (p >= 256)
+-        {
+-            cache.fading = false;
+-            cache.needs_full_update = true;
+-            cache.needs_screen_clear = true;
+-        }
+-        else
+-            return resolve_mapped(original,
+-                lerp_color(cache.prev_accent, cache.accent, p),
+-                lerp_color(cache.prev_dominant, cache.dominant, p));
+-    }
+-
+-    return resolve_mapped(original, cache.accent, cache.dominant);
+-}
+-
+-bool dynamic_colors_fading(void)
+-{
+-    return cache.fading || cache.fading_out;
+-}
+-
+-bool dynamic_colors_needs_full_update(void)
+-{
+-    if (cache.needs_full_update)
+-    {
+-        cache.needs_full_update = false;
+-        return true;
+-    }
+-    return false;
+-}
+-
+-bool dynamic_colors_screen_clear_needed(void)
+-{
+-    if (cache.needs_screen_clear)
+-    {
+-        cache.needs_screen_clear = false;
+-        return true;
+-    }
+-    return false;
+-}
+-
+-bool dynamic_colors_pending(void)
+-{
+-    return needs_extraction && global_settings.dynamic_colors;
+-}
+-
+-#endif /* HAVE_ALBUMART && HAVE_LCD_COLOR */
+diff --git a/apps/gui/skin_engine/skin_albumart_color.h b/apps/gui/skin_engine/skin_albumart_color.h
+deleted file mode 100644
+index 622facdc5..000000000
+--- a/apps/gui/skin_engine/skin_albumart_color.h
++++ /dev/null
+@@ -1,65 +0,0 @@
+-/***************************************************************************
+- *             __________               __   ___.
+- *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+- *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+- *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+- *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+- *                     \/            \/     \/    \/            \/
+- *
+- * Copyright (C) 2026 Rockbox contributors
+- *
+- * This program is free software; you can redistribute it and/or
+- * modify it under the terms of the GNU General Public License
+- * as published by the Free Software Foundation; either version 2
+- * of the License, or (at your option) any later version.
+- *
+- * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+- * KIND, either express or implied.
+- *
+- ****************************************************************************/
+-
+-#ifndef SKIN_ALBUMART_COLOR_H
+-#define SKIN_ALBUMART_COLOR_H
+-
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-
+-/* Initialize dynamic colors: save theme defaults, register playback events */
+-void dynamic_colors_init(void);
+-
+-/* Resolve a color: if it matches theme fg/bg and dynamic colors are active,
+- * return the album-art-derived color (with fade interpolation).
+- * Otherwise return the original color unchanged. */
+-unsigned int dynamic_colors_resolve(unsigned int original);
+-
+-/* Returns true while a color fade is in progress (for fast refresh) */
+-bool dynamic_colors_fading(void);
+-
+-/* Check if color extraction is needed and perform it (call from UI thread) */
+-void dynamic_colors_check_extraction(int aa_slot);
+-
+-/* Re-save theme default colors (call after theme .cfg is applied) */
+-void dynamic_colors_save_theme(void);
+-
+-/* Returns true once after a fade completes, to request a full screen redraw */
+-bool dynamic_colors_needs_full_update(void);
+-
+-/* Returns true once after a fade completes, to clear full-screen bg gaps */
+-bool dynamic_colors_screen_clear_needed(void);
+-
+-/* Returns true when color extraction is queued but not yet performed */
+-bool dynamic_colors_pending(void);
+-
+-#else /* !HAVE_ALBUMART || !HAVE_LCD_COLOR */
+-
+-#define dynamic_colors_init()                do {} while(0)
+-#define dynamic_colors_resolve(c)            (c)
+-#define dynamic_colors_fading()              false
+-#define dynamic_colors_check_extraction(s)   do {} while(0)
+-#define dynamic_colors_save_theme()          do {} while(0)
+-#define dynamic_colors_needs_full_update()   false
+-#define dynamic_colors_screen_clear_needed() false
+-#define dynamic_colors_pending()             false
+-
+-#endif /* HAVE_ALBUMART && HAVE_LCD_COLOR */
+-
+-#endif /* SKIN_ALBUMART_COLOR_H */
+diff --git a/apps/gui/skin_engine/skin_display.c b/apps/gui/skin_engine/skin_display.c
+index bf042527c..2a6f8072e 100644
+--- a/apps/gui/skin_engine/skin_display.c
++++ b/apps/gui/skin_engine/skin_display.c
+@@ -70,7 +70,6 @@
+ #include "skin_engine.h"
+ #include "statusbar-skinned.h"
+ #include "skin_display.h"
+-#include "skin_albumart_color.h"
+ 
+ void skin_render(struct gui_wps *gwps, unsigned refresh_mode);
+ 
+@@ -749,12 +748,8 @@ int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout)
+            pm = true;
+     }
+ 
+-    bool fading = dynamic_colors_fading();
+-    bool pending = dynamic_colors_pending();
+-
+-    if (pm || fading || pending) {
+-        long next_pm_refresh = current_tick;
+-        long next_fade_refresh = current_tick;
++    if (pm) {
++        long next_refresh = current_tick;
+         long next_big_refresh = current_tick + timeout;
+         button = BUTTON_NONE;
+         while (TIME_BEFORE(current_tick, next_big_refresh)) {
+@@ -762,35 +757,22 @@ int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout)
+             if (button != ACTION_NONE) {
+                 break;
+             }
+-            if (pm)
+-                peak_meter_peek();
++            peak_meter_peek();
+             sleep(0);   /* Sleep until end of current tick. */
+ 
+-            if (pm && TIME_AFTER(current_tick, next_pm_refresh)) {
++            if (TIME_AFTER(current_tick, next_refresh)) {
+                 FOR_NB_SCREENS(i)
+                 {
+                     if(skin_get_gwps(skin, i)->data->peak_meter_enabled)
+                         skin_update(skin, i, SKIN_REFRESH_PEAK_METER);
++                    next_refresh += HZ / PEAK_METER_FPS;
+                 }
+-                next_pm_refresh += HZ / PEAK_METER_FPS;
+-            }
+-            if ((fading || pending) && TIME_AFTER(current_tick, next_fade_refresh)) {
+-                unsigned int refresh = SKIN_REFRESH_ALL;
+-                FOR_NB_SCREENS(i)
+-                    skin_update(skin, i, refresh);
+-                next_fade_refresh += HZ / 20;
+-                fading = dynamic_colors_fading();
+-                pending = dynamic_colors_pending();
+             }
+         }
+ 
+-        if (dynamic_colors_needs_full_update()) {
+-            FOR_NB_SCREENS(i)
+-                skin_update(skin, i, SKIN_REFRESH_ALL);
+-        }
+     }
+ 
+-    /* No peak meter or fading
++    /* The peak meter is disabled
+        -> no additional screen updates needed */
+     else
+     {
+diff --git a/apps/gui/skin_engine/skin_engine.c b/apps/gui/skin_engine/skin_engine.c
+index 4667d96e4..bc2f599b4 100644
+--- a/apps/gui/skin_engine/skin_engine.c
++++ b/apps/gui/skin_engine/skin_engine.c
+@@ -39,7 +39,6 @@
+ #include "skin_buffer.h"
+ #include "statusbar-skinned.h"
+ #include "wps_internals.h"
+-#include "skin_albumart_color.h"
+ 
+ #define FAILSAFENAME "rockbox_failsafe"
+ 
+@@ -152,7 +151,6 @@ void gui_sync_skin_init(void)
+             skins[j][i].gui_wps.display = &screens[i];
+         }
+     }
+-    dynamic_colors_init();
+ }
+ 
+ void skin_unload_all(void)
+@@ -178,9 +176,6 @@ void settings_apply_skins(void)
+     int i;
+     char filename[MAX_PATH];
+ 
+-    /* Save theme colors before re-parsing skins */
+-    dynamic_colors_save_theme();
+-
+     if (audio_status() & AUDIO_STATUS_PLAY)
+         audio_stop();
+ 
+diff --git a/apps/gui/skin_engine/skin_parser.c b/apps/gui/skin_engine/skin_parser.c
+index 0933e30bc..c3294c53b 100644
+--- a/apps/gui/skin_engine/skin_parser.c
++++ b/apps/gui/skin_engine/skin_parser.c
+@@ -740,36 +740,20 @@ static int parse_viewportcolour(struct skin_element *element,
+             colour->colour = fg_color;
+         else
+             colour->colour = bg_color;
+-#if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
+-        colour->is_default = true;
+-#endif
+     }
+     else
+     {
+         if (!parse_color(curr_screen, SKINOFFSETTOPTR(skin_buffer, param->data.text),
+                     &colour->colour))
+             return -1;
+-#if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
+-        colour->is_default = false;
+-#endif
+     }
+     token->value.data = PTRTOSKINOFFSET(skin_buffer, colour);
+     if (element->line == curr_viewport_element->line)
+     {
+         if (token->type == SKIN_TOKEN_VIEWPORT_FGCOLOUR)
+-        {
+             curr_vp->vp.fg_pattern = colour->colour;
+-#if defined(HAVE_LCD_COLOR) && defined(HAVE_ALBUMART)
+-            curr_vp->dc_orig_fg = colour->colour;
+-#endif
+-        }
+         else
+-        {
+             curr_vp->vp.bg_pattern = colour->colour;
+-#if defined(HAVE_LCD_COLOR) && defined(HAVE_ALBUMART)
+-            curr_vp->dc_orig_bg = colour->colour;
+-#endif
+-        }
+     }
+     return 0;
+ }
+@@ -2284,10 +2268,6 @@ static int convert_viewport(struct wps_data *data, struct skin_element* element)
+     skin_vp->start_gradient.start = global_settings.lss_color;
+     skin_vp->start_gradient.end = global_settings.lse_color;
+     skin_vp->start_gradient.text = global_settings.lst_color;
+-#ifdef HAVE_ALBUMART
+-    skin_vp->dc_orig_fg = skin_vp->vp.fg_pattern;
+-    skin_vp->dc_orig_bg = skin_vp->vp.bg_pattern;
+-#endif
+ #endif
+ 
+ 
+diff --git a/apps/gui/skin_engine/skin_render.c b/apps/gui/skin_engine/skin_render.c
+index ad146d9a0..e285cda7e 100644
+--- a/apps/gui/skin_engine/skin_render.c
++++ b/apps/gui/skin_engine/skin_render.c
+@@ -51,7 +51,6 @@
+ #include "list.h"
+ #include "wps.h"
+ #include "strmemccpy.h"
+-#include "skin_albumart_color.h"
+ 
+ #define MAX_LINE 1024
+ 
+@@ -111,11 +110,10 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
+         {
+             struct viewport_colour *col = SKINOFFSETTOPTR(skin_buffer, token->value.data);
+             if (!col) return false;
+-            unsigned colour = dynamic_colors_resolve(col->colour);
+             if (token->type == SKIN_TOKEN_VIEWPORT_FGCOLOUR)
+-                skin_vp->vp.fg_pattern = colour;
++                skin_vp->vp.fg_pattern = col->colour;
+             else
+-                skin_vp->vp.bg_pattern = colour;
++                skin_vp->vp.bg_pattern = col->colour;
+             skin_vp->fgbg_changed = true;
+         }
+         break;
+@@ -148,9 +146,9 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
+             struct gradient_config *cfg = SKINOFFSETTOPTR(skin_buffer, token->value.data);
+             struct line_desc *linedes = &info->line_desc;
+             if (!cfg || !linedes) return false;
+-            linedes->text_color     = dynamic_colors_resolve(cfg->text);
+-            linedes->line_color     = dynamic_colors_resolve(cfg->start);
+-            linedes->line_end_color = dynamic_colors_resolve(cfg->end);
++            linedes->text_color     = cfg->text;
++            linedes->line_color     = cfg->start;
++            linedes->line_end_color = cfg->end;
+         }
+         break;
+ #endif
+@@ -200,24 +198,18 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
+                         SKINOFFSETTOPTR(skin_buffer, token->value.data);
+                 if (!rect) break;
+ #ifdef HAVE_LCD_COLOR
+-                unsigned dr_start = dynamic_colors_resolve(rect->start_colour);
+-                unsigned dr_end = dynamic_colors_resolve(rect->end_colour);
+-                if (dr_start != dr_end &&
++                if (rect->start_colour != rect->end_colour &&
+                     gwps->display->screen_type == SCREEN_MAIN)
+                 {
+                     gwps->display->gradient_fillrect(rect->x, rect->y, rect->width,
+-                        rect->height, dr_start, dr_end);
++                        rect->height, rect->start_colour, rect->end_colour);
+                 }
+                 else
+ #endif
+                 {
+ #if LCD_DEPTH > 1
+                     unsigned backup = skin_vp->vp.fg_pattern;
+-#ifdef HAVE_LCD_COLOR
+-                    skin_vp->vp.fg_pattern = dr_start;
+-#else
+                     skin_vp->vp.fg_pattern = rect->start_colour;
+-#endif
+ #endif
+                     gwps->display->fillrect(rect->x, rect->y, rect->width,
+                         rect->height);
+@@ -447,10 +439,6 @@ static void do_tags_in_hidden_conditional(struct skin_element* branch,
+                             }
+ 
+                             gwps->display->set_viewport_ex(&skin_viewport->vp, VP_FLAG_VP_SET_CLEAN);
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-                            skin_viewport->vp.bg_pattern =
+-                                dynamic_colors_resolve(skin_viewport->dc_orig_bg);
+-#endif
+                             gwps->display->clear_viewport();
+                             gwps->display->set_viewport_ex(&info->skin_vp->vp, VP_FLAG_VP_SET_CLEAN);
+ 
+@@ -890,25 +878,10 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
+     {
+         /* should already be the default buffer */
+         struct viewport * first_vp = display->set_viewport_ex(NULL, 0);
+-        if (get_current_activity() == ACTIVITY_WPS)
++        if ((first_vp->flags & VP_FLAG_VP_SET_CLEAN) == VP_FLAG_VP_DIRTY &&
++            get_current_activity() == ACTIVITY_WPS) /* only clear if in WPS */
+         {
+-            bool dirty = (first_vp->flags & VP_FLAG_VP_SET_CLEAN)
+-                          == VP_FLAG_VP_DIRTY;
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-            unsigned resolved_bg =
+-                dynamic_colors_resolve(first_vp->bg_pattern);
+-            if (dirty || resolved_bg != first_vp->bg_pattern
+-                || dynamic_colors_screen_clear_needed())
+-            {
+-                unsigned saved_bg = first_vp->bg_pattern;
+-                first_vp->bg_pattern = resolved_bg;
+-                display->clear_viewport();
+-                first_vp->bg_pattern = saved_bg;
+-            }
+-#else
+-            if (dirty)
+-                display->clear_viewport();
+-#endif
++            display->clear_viewport();
+         }
+     }
+ 
+@@ -923,10 +896,6 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
+         !strcmp(label,VP_DEFAULT_LABEL_STRING))
+         refresh_mode = 0;
+ 
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    bool dc_extraction_done = false;
+-#endif
+-
+     for (viewport = SKINOFFSETTOPTR(skin_buffer, data->tree);
+          viewport;
+          viewport = SKINOFFSETTOPTR(skin_buffer, viewport->next))
+@@ -936,15 +905,6 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
+         skin_viewport = SKINOFFSETTOPTR(skin_buffer, viewport->data);
+         if (!skin_viewport) continue;
+ 
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-        /* Check for pending color extraction once per render pass */
+-        if (!dc_extraction_done)
+-        {
+-            dynamic_colors_check_extraction(data->playback_aa_slot);
+-            dc_extraction_done = true;
+-        }
+-#endif
+-
+         unsigned vp_refresh_mode = refresh_mode;
+ #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && LCD_REMOTE_DEPTH > 1)
+         if (skin_viewport->output_to_backdrop_buffer)
+@@ -977,18 +937,6 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
+ 
+         display->set_viewport_ex(&skin_viewport->vp, VP_FLAG_VP_SET_CLEAN);
+ 
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-        /* Dynamic colors: resolve from stored originals (not current vp values).
+-         * Colors stay in the viewport permanently so the scroll engine
+-         * reads the correct resolved colors (no save/restore). */
+-        skin_viewport->vp.fg_pattern =
+-            dynamic_colors_resolve(skin_viewport->dc_orig_fg);
+-        skin_viewport->vp.bg_pattern =
+-            dynamic_colors_resolve(skin_viewport->dc_orig_bg);
+-        display->set_foreground(skin_viewport->vp.fg_pattern);
+-        display->set_background(skin_viewport->vp.bg_pattern);
+-#endif
+-
+         if ((vp_refresh_mode&SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL)
+         {
+             display->clear_viewport();
+@@ -997,7 +945,6 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
+         if (viewport->children_count)
+             skin_render_viewport(get_child(viewport->children, 0), gwps,
+                                  skin_viewport, vp_refresh_mode);
+-
+         refresh_mode = old_refresh_mode;
+     }
+ #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
+diff --git a/apps/gui/skin_engine/wps_internals.h b/apps/gui/skin_engine/wps_internals.h
+index ce0e8d917..d007fe6d7 100644
+--- a/apps/gui/skin_engine/wps_internals.h
++++ b/apps/gui/skin_engine/wps_internals.h
+@@ -200,18 +200,11 @@ struct skin_viewport {
+     bool fgbg_changed;
+ #ifdef HAVE_LCD_COLOR
+     struct gradient_config start_gradient;
+-#ifdef HAVE_ALBUMART
+-    unsigned int dc_orig_fg; /* original parsed fg for dynamic colors */
+-    unsigned int dc_orig_bg; /* original parsed bg for dynamic colors */
+-#endif
+ #endif
+ #endif
+ };
+ struct viewport_colour {
+     unsigned colour;
+-#if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
+-    bool is_default; /* true if parsed from `-` (theme default) */
+-#endif
+ };
+ 
+ #ifdef HAVE_TOUCHSCREEN
+diff --git a/apps/gui/statusbar-skinned.c b/apps/gui/statusbar-skinned.c
+index ce13605e7..1aaef617c 100644
+--- a/apps/gui/statusbar-skinned.c
++++ b/apps/gui/statusbar-skinned.c
+@@ -44,7 +44,6 @@
+ #include "sound.h"
+ #include "misc.h"
+ #endif
+-#include "skin_engine/skin_albumart_color.h"
+ 
+ /* initial setup of wps_data  */
+ static int update_delay = DEFAULT_UPDATE_DELAY;
+@@ -191,22 +190,6 @@ void sb_skin_update(enum screen_type screen, bool force)
+     int i = screen;
+     if (!data->wps_loaded)
+         return;
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    {
+-        static bool sb_was_fading[NB_SCREENS] = {false};
+-        bool sb_fading = dynamic_colors_fading() || dynamic_colors_pending();
+-        if (sb_fading)
+-        {
+-            force = true;
+-            sb_was_fading[i] = true;
+-        }
+-        else if (sb_was_fading[i])
+-        {
+-            force = true;
+-            sb_was_fading[i] = false;
+-        }
+-    }
+-#endif
+     if (TIME_AFTER(current_tick, next_update[i]) || force || force_waiting)
+     {
+         force_waiting = false;
+diff --git a/apps/gui/wps.c b/apps/gui/wps.c
+index 7bbeba004..ee90766f7 100644
+--- a/apps/gui/wps.c
++++ b/apps/gui/wps.c
+@@ -528,6 +528,12 @@ static void gwps_leave_wps(bool theme_enabled)
+         {
+ #ifdef HAVE_BACKDROP_IMAGE
+             skin_backdrop_show(sb_get_backdrop(i));
++
++            /* The following is supposed to erase any traces of %VB
++               viewports drawn by the WPS. May need further thought... */
++            struct wps_data *sbs = skin_get_gwps(CUSTOM_STATUSBAR, i)->data;
++            if (gwps->data->use_extra_framebuffer && sbs->use_extra_framebuffer)
++                skin_update(CUSTOM_STATUSBAR, i, SKIN_REFRESH_ALL);
+ #endif
+             viewportmanager_theme_undo(i, skin_has_sbs(gwps));
+         }
+diff --git a/apps/lang/english.lang b/apps/lang/english.lang
+index 168832717..bc17f70c1 100644
+--- a/apps/lang/english.lang
++++ b/apps/lang/english.lang
+@@ -17150,20 +17150,3 @@
+     *: "Coverflow"
+   </voice>
+ </phrase>
+-<phrase>
+-  id: LANG_DYNAMIC_COLORS
+-  desc: in display settings
+-  user: core
+-  <source>
+-    *: none
+-    lcd_color: "Dynamic Colors"
+-  </source>
+-  <dest>
+-    *: none
+-    lcd_color: "Dynamic Colors"
+-  </dest>
+-  <voice>
+-    *: none
+-    lcd_color: "Dynamic Colors"
+-  </voice>
+-</phrase>
+diff --git a/apps/menus/display_menu.c b/apps/menus/display_menu.c
+index caca48702..2ce566a88 100644
+--- a/apps/menus/display_menu.c
++++ b/apps/menus/display_menu.c
+@@ -191,6 +191,7 @@ MENUITEM_SETTING(invert, &global_settings.invert, NULL);
+ #ifdef HAVE_LCD_FLIP
+ MENUITEM_SETTING(flip_display, &global_settings.flip_display, flipdisplay_callback);
+ #endif
++
+ /* now the actual menu */
+ MAKE_MENU(lcd_settings,ID2P(LANG_LCD_MENU),
+             NULL, Icon_Display_menu
+diff --git a/apps/menus/theme_menu.c b/apps/menus/theme_menu.c
+index 7ad117c6a..86d386182 100644
+--- a/apps/menus/theme_menu.c
++++ b/apps/menus/theme_menu.c
+@@ -385,9 +385,6 @@ MENUITEM_SETTING(cursor_style, &global_settings.cursor_style, NULL);
+ #if LCD_DEPTH > 1
+ MENUITEM_SETTING(sep_menu, &global_settings.list_separator_height, NULL);
+ #endif
+-#if defined(HAVE_LCD_COLOR) && defined(HAVE_ALBUMART)
+-MENUITEM_SETTING(dynamic_colors, &global_settings.dynamic_colors, NULL);
+-#endif
+ 
+ MAKE_MENU(theme_menu, ID2P(LANG_THEME_MENU),
+             NULL, Icon_Wps,
+@@ -418,8 +415,5 @@ MAKE_MENU(theme_menu, ID2P(LANG_THEME_MENU),
+ #endif
+ #ifdef HAVE_LCD_COLOR
+             &colors_settings,
+-#ifdef HAVE_ALBUMART
+-            &dynamic_colors,
+-#endif
+ #endif
+ );
+diff --git a/apps/plugin.c b/apps/plugin.c
+index 9b6a446ce..9964c054f 100644
+--- a/apps/plugin.c
++++ b/apps/plugin.c
+@@ -49,7 +49,6 @@
+ #include "core_keymap.h"
+ #include "language.h"
+ #include "statusbar-skinned.h"
+-#include "skin_engine/skin_albumart_color.h"
+ 
+ #if CONFIG_CHARGING
+ #include "power.h"
+@@ -878,9 +877,6 @@ static const struct plugin_api rockbox_api = {
+ 
+     /* new stuff at the end, sort into place next time
+        the API gets incompatible */
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    dynamic_colors_resolve,
+-#endif
+ };
+ 
+ static int plugin_buffer_handle;
+diff --git a/apps/plugin.h b/apps/plugin.h
+index 73d026ff8..30b36b578 100644
+--- a/apps/plugin.h
++++ b/apps/plugin.h
+@@ -1040,9 +1040,6 @@ struct plugin_api {
+ 
+     /* new stuff at the end, sort into place next time
+        the API gets incompatible */
+-#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR)
+-    unsigned int (*dynamic_colors_resolve)(unsigned int original);
+-#endif
+ };
+ 
+ /* plugin header */
+diff --git a/apps/plugins/SOURCES b/apps/plugins/SOURCES
+index 0d029aa78..3a57e3f9e 100644
+--- a/apps/plugins/SOURCES
++++ b/apps/plugins/SOURCES
+@@ -85,9 +85,6 @@ iriver_flash.c
+ #if defined(IPOD_NANO2G)
+ crypt_firmware.c
+ #endif
+-#if defined(IPOD_6G)
+-h264_poc.c
+-#endif
+ #endif
+ 
+ /* Overlays loaders */
+diff --git a/apps/plugins/h264_poc.c b/apps/plugins/h264_poc.c
+deleted file mode 100644
+index 71b42665c..000000000
+--- a/apps/plugins/h264_poc.c
++++ /dev/null
+@@ -1,929 +0,0 @@
+-/***************************************************************************
+- *             __________               __   ___.
+- *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+- *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+- *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+- *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+- *                     \/            \/     \/    \/            \/
+- *
+- * Copyright (C) 2026 Rockpod Contributors
+- *
+- * S5L8702 H.264 Hardware Video Decoder - Proof of Concept
+- *
+- * This plugin probes the undocumented hardware H.264 video decoder
+- * discovered via reverse engineering of the iPod Classic 6G firmware.
+- * It enables the decoder clock gate, reads hardware status registers,
+- * initializes the video post-processing pipeline, and logs all
+- * register values for analysis.
+- *
+- * This is a diagnostic/bringup tool for hardware validation.
+- * It does NOT decode actual video.
+- *
+- * This program is free software; you can redistribute it and/or
+- * modify it under the terms of the GNU General Public License
+- * as published by the Free Software Foundation; either version 2
+- * of the License, or (at your option) any later version.
+- *
+- * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+- * KIND, either express or implied.
+- *
+- ****************************************************************************/
+-
+-#include "plugin.h"
+-
+-/* We need direct access to PWRCON and other SoC registers.
+- * plugin.h includes system.h which includes config.h, giving us
+- * CONFIG_CPU == S5L8702. s5l87xx.h provides REG32_PTR_T, PWRCON(),
+- * VIC macros, and the I/O base addresses. */
+-#include "s5l87xx.h"
+-
+-/*
+- * ========================================================================
+- *  S5L8702 Video Decoder Register Map
+- *
+- *  Discovered via reverse engineering of retailos.bin (iPod Classic 6G).
+- *  See report.md for full details.
+- * ========================================================================
+- */
+-
+-/* --- H.264 Hardware Decoder (6 sub-blocks) --- */
+-
+-#define VDEC_MAIN_BASE      0x39600000  /* Global interrupt status */
+-#define VDEC_CORE_BASE      0x39610000  /* SPS/PPS, slice header, MB config */
+-#define VDEC_BSDMA_BASE     0x39630000  /* NAL unit bitstream DMA engine */
+-#define VDEC_XFORM_BASE     0x39641000  /* IDCT / transform unit */
+-#define VDEC_STATUS_BASE    0x39650000  /* Decoder status, IRQ enable */
+-#define VDEC_OUTDMA_BASE    0x39660000  /* Decoded frame output DMA */
+-
+-/* Main Control (0x39600000) */
+-#define VDEC_MAIN_STATUS    (*(REG32_PTR_T)(VDEC_MAIN_BASE + 0x00))
+-
+-/* Decoder Core (0x39610000) */
+-#define VDEC_CORE_SLICECFG  (*(REG32_PTR_T)(VDEC_CORE_BASE + 0x10))
+-#define VDEC_CORE_SLICEHDR  (*(REG32_PTR_T)(VDEC_CORE_BASE + 0x14))
+-#define VDEC_CORE_CMD       (*(REG32_PTR_T)(VDEC_CORE_BASE + 0x34))
+-#define VDEC_CORE_MBCFG     (*(REG32_PTR_T)(VDEC_CORE_BASE + 0x9C))
+-#define VDEC_CORE_NUMREF    (*(REG32_PTR_T)(VDEC_CORE_BASE + 0xA0))
+-#define VDEC_CORE_RSV0      (*(REG32_PTR_T)(VDEC_CORE_BASE + 0xA4))
+-#define VDEC_CORE_RSV1      (*(REG32_PTR_T)(VDEC_CORE_BASE + 0xA8))
+-#define VDEC_CORE_IRQCLR    (*(REG32_PTR_T)(VDEC_CORE_BASE + 0x10000))
+-
+-/* Bitstream DMA (0x39630000) */
+-#define VDEC_BSDMA_CFG      (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x04))
+-#define VDEC_BSDMA_IRQCLR   (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x100))
+-#define VDEC_BSDMA_START    (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x110))
+-#define VDEC_BSDMA_CLEAR    (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x30000))
+-#define VDEC_BSDMA_SRCADDR  (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x30018))
+-#define VDEC_BSDMA_ENDADDR  (*(REG32_PTR_T)(VDEC_BSDMA_BASE + 0x3001C))
+-
+-/* Transform Unit (0x39641000) */
+-#define VDEC_XFORM_CFG0     (*(REG32_PTR_T)(VDEC_XFORM_BASE + 0x200))
+-#define VDEC_XFORM_QPCFG    (*(REG32_PTR_T)(VDEC_XFORM_BASE + 0x804))
+-
+-/* Status / IRQ (0x39650000) */
+-#define VDEC_STAT_IRQ       (*(REG32_PTR_T)(VDEC_STATUS_BASE + 0x0C))
+-#define VDEC_STAT_DEBLOCK   (*(REG32_PTR_T)(VDEC_STATUS_BASE + 0x10))
+-#define VDEC_STAT_IRQEN     (*(REG32_PTR_T)(VDEC_STATUS_BASE + 0x14))
+-
+-/* Output DMA (0x39660000) */
+-#define VDEC_OUTDMA_STATUS  (*(REG32_PTR_T)(VDEC_OUTDMA_BASE + 0x00))
+-
+-/* --- Video Post-Processing Pipeline (3 blocks) --- */
+-
+-#define VPP_SCALER_BASE     0x39100000  /* Polyphase scaling filter */
+-#define VPP_LAYER_BASE      0x39200000  /* Video layer DMA / pixel format */
+-#define VPP_POSTPROC_BASE   0x39300000  /* CSC, overlay, gamma */
+-
+-/* Scaler (0x39100000) */
+-#define VPP_SC_CTRL         (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x000))
+-#define VPP_SC_CFG1         (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x004))
+-#define VPP_SC_CFG2         (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x008))
+-#define VPP_SC_CFG3         (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x00C))
+-#define VPP_SC_HSCALE       (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x028))
+-#define VPP_SC_VSCALE       (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x02C))
+-#define VPP_SC_HSCALE2      (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x030))
+-#define VPP_SC_VSCALE2      (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x034))
+-#define VPP_SC_VSCALE3      (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x038))
+-#define VPP_SC_LUMATAPS     (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x03C))
+-#define VPP_SC_LUMABITS     (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x040))
+-#define VPP_SC_ENABLE       (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x200))
+-#define VPP_SC_COMMIT       (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x20C))
+-#define VPP_SC_GO           (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x3C0))
+-#define VPP_SC_GOCOMMIT     (*(REG32_PTR_T)(VPP_SCALER_BASE + 0x3CC))
+-
+-/* Layer Controller (0x39200000) */
+-#define VPP_LC_MODE         (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x000))
+-#define VPP_LC_ENABLE       (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x004))
+-#define VPP_LC_PIXFMT       (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x008))
+-#define VPP_LC_PIXDETAIL    (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x00C))
+-#define VPP_LC_DMACFG       (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x048))
+-#define VPP_LC_DMAADDR0     (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x080))
+-#define VPP_LC_DMAADDR1     (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x084))
+-#define VPP_LC_DMAADDR2     (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x088))
+-#define VPP_LC_COMMIT       (*(REG32_PTR_T)(VPP_LAYER_BASE + 0x800))
+-
+-/* Post-Processor (0x39300000) */
+-#define VPP_PP_CTRL         (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x000))
+-#define VPP_PP_MODECFG      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x008))
+-#define VPP_PP_OUTFMT       (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x00C))
+-#define VPP_PP_ENABLE       (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x010))
+-/* Color matrix: 6 x 32-bit coefficients at +0x01C..+0x030 */
+-#define VPP_PP_CMAT(n)      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x01C + (n)*4))
+-#define VPP_PP_HTIMING      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x034))
+-/* CSC registers */
+-#define VPP_PP_CSCMODE      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x180))
+-#define VPP_PP_CSC_Y        (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x184))
+-#define VPP_PP_CSC_CBCR     (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x188))
+-#define VPP_PP_CSC_OFS      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x18C))
+-#define VPP_PP_CSC_RSV      (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x190))
+-#define VPP_PP_OUTPIXFMT    (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x1C0))
+-#define VPP_PP_CLEAR        (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x3C0))
+-#define VPP_PP_COMMIT       (*(REG32_PTR_T)(VPP_POSTPROC_BASE + 0x3D0))
+-
+-/* --- Clock / IRQ / Power Constants --- */
+-
+-/* PWRCON(1) bit 25: clock gate for the video decoder region.
+- * RE found the firmware calling FUN_0036d3f0(0x39, 1, 1) which
+- * turns out to write GPIOCMD, not PWRCON. The actual PWRCON gate
+- * for these blocks is already enabled at boot (bit 25 = 0).
+- * Kept for reference. */
+-#define CLOCKGATE_VDEC      57
+-#define CLOCKGATE_VDEC_BIT  (1 << (CLOCKGATE_VDEC & 0x1f))
+-#define CLOCKGATE_VDEC_REG  1  /* PWRCON(1) */
+-
+-/* GPIO power enable: the firmware sets GPIO port 7 pin 1 HIGH
+- * to physically power the video decoder (via GPIOCMD register).
+- * GPIO pin 57 = port (57>>3)=7, pin (57&7)=1.
+- * GPIOCMD value: (port << 16) | (pin << 8) | direction_value
+- *   0xf = output HIGH, 0xe = output LOW */
+-#define VDEC_GPIO_PORT      7
+-#define VDEC_GPIO_PIN       1
+-#define GPIOCMD_OUTPUT_HI   0x0f
+-#define GPIOCMD_OUTPUT_LO   0x0e
+-#define VDEC_GPIO_CMD_ON    ((VDEC_GPIO_PORT << 16) | \
+-                             (VDEC_GPIO_PIN << 8) | GPIOCMD_OUTPUT_HI)
+-#define VDEC_GPIO_CMD_OFF   ((VDEC_GPIO_PORT << 16) | \
+-                             (VDEC_GPIO_PIN << 8) | GPIOCMD_OUTPUT_LO)
+-
+-/* PWRCON(0) bit 6: suspected additional clock gate for video
+- * decoder blocks. In the log, bit 6 is SET (disabled) while
+- * the VPP writes don't persist. The IRAM function
+- * thunk_EXT_FUN_220043e8(1, 0x40) likely clears this bit. */
+-#define VDEC_PWRCON0_BIT    (1 << 6)  /* 0x40 */
+-
+-/* IRQ 14 is the video decoder interrupt.
+- * Note: Rockbox labels this IRQ_LCD.
+- * We do NOT enable this IRQ from the plugin (would trigger UIRQ panic).
+- * Poll-only mode. */
+-#define IRQ_VDEC            14
+-
+-/* VPP control register bit definitions (common to all 3 blocks) */
+-#define VPP_CTRL_ENABLE     (1 << 0)  /* write 1 to start */
+-#define VPP_CTRL_BUSY       (1 << 1)  /* read-only: 1 = busy */
+-
+-/* Maximum idle-wait iterations before giving up */
+-#define VPP_IDLE_TIMEOUT    100
+-
+-/* Log file path */
+-#define LOG_PATH            "/vdec_poc.log"
+-
+-/*
+- * ========================================================================
+- *  Global State
+- * ========================================================================
+- */
+-
+-static int log_fd = -1;
+-static bool decoder_powered = false;
+-static bool pipeline_active = false;
+-
+-/*
+- * ========================================================================
+- *  Logging
+- * ========================================================================
+- */
+-
+-static void log_open(void)
+-{
+-    log_fd = rb->open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0666);
+-    if (log_fd >= 0)
+-    {
+-        rb->fdprintf(log_fd, "\n=== H264 PoC session start [tick %ld] ===\n",
+-                     *rb->current_tick);
+-    }
+-    else
+-    {
+-        rb->splashf(HZ * 2, "Warning: cannot open %s", LOG_PATH);
+-    }
+-}
+-
+-static void log_close(void)
+-{
+-    if (log_fd >= 0)
+-    {
+-        rb->fdprintf(log_fd, "=== session end [tick %ld] ===\n",
+-                     *rb->current_tick);
+-        rb->close(log_fd);
+-        log_fd = -1;
+-    }
+-}
+-
+-/* Formatted log write. Also splashes briefly on screen. */
+-static void logf_msg(const char *fmt, ...)
+-{
+-    static char buf[256];
+-    va_list ap;
+-    va_start(ap, fmt);
+-    rb->vsnprintf(buf, sizeof(buf), fmt, ap);
+-    va_end(ap);
+-
+-    if (log_fd >= 0)
+-        rb->fdprintf(log_fd, "[%08lx] %s\n", *rb->current_tick, buf);
+-}
+-
+-/* Log a single register read */
+-static uint32_t log_reg_read(const char *name, volatile uint32_t *reg)
+-{
+-    uint32_t val = *reg;
+-    if (log_fd >= 0)
+-        rb->fdprintf(log_fd, "[%08lx]   %-24s @ 0x%08lx = 0x%08lx\n",
+-                     *rb->current_tick, name,
+-                     (unsigned long)(uintptr_t)reg, (unsigned long)val);
+-    return val;
+-}
+-
+-/*
+- * ========================================================================
+- *  Clock Gate Control
+- *
+- *  clockgate_enable() is not in the plugin API, so we inline the logic.
+- *  From clocking-s5l8702.c:232:
+- *    int i = gate >> 5;
+- *    uint32_t bit = 1 << (gate & 0x1f);
+- *    if (enable) PWRCON(i) &= ~bit;
+- *    else PWRCON(i) |= bit;
+- * ========================================================================
+- */
+-
+-static void vdec_clockgate(bool enable)
+-{
+-    uint32_t before = PWRCON(CLOCKGATE_VDEC_REG);
+-
+-    if (enable)
+-        PWRCON(CLOCKGATE_VDEC_REG) &= ~CLOCKGATE_VDEC_BIT;
+-    else
+-        PWRCON(CLOCKGATE_VDEC_REG) |= CLOCKGATE_VDEC_BIT;
+-
+-    uint32_t after = PWRCON(CLOCKGATE_VDEC_REG);
+-
+-    logf_msg("CLOCKGATE %s: PWRCON(%d) 0x%08lx -> 0x%08lx (bit %d = %d)",
+-             enable ? "ON" : "OFF",
+-             CLOCKGATE_VDEC_REG,
+-             (unsigned long)before, (unsigned long)after,
+-             CLOCKGATE_VDEC, enable ? 1 : 0);
+-
+-    decoder_powered = enable;
+-}
+-
+-/*
+- * Full power-on sequence discovered from firmware RE:
+- *
+- * 1. thunk_EXT_FUN_220043e8(1, 0x40) — likely clears PWRCON(0) bit 6
+- * 2. thunk_EXT_FUN_22002980()        — sync/barrier (unknown)
+- * 3. GPIO pin 57 (port 7 pin 1) → output HIGH via GPIOCMD
+- *
+- * This function attempts all discoverable power steps.
+- */
+-static void vdec_full_power(bool enable)
+-{
+-    logf_msg("=== Full Power %s Sequence ===", enable ? "ON" : "OFF");
+-
+-    /* Step 1: PWRCON(1) bit 25 — clock gate */
+-    vdec_clockgate(enable);
+-
+-    /* Step 2: PWRCON(0) bit 6 — suspected additional gate
+-     * The IRAM function thunk_EXT_FUN_220043e8(1, 0x40) likely does this.
+-     * 0x40 = bit 6 of PWRCON(0). */
+-    {
+-        uint32_t before = PWRCON(0);
+-        if (enable)
+-            PWRCON(0) &= ~VDEC_PWRCON0_BIT;
+-        else
+-            PWRCON(0) |= VDEC_PWRCON0_BIT;
+-        uint32_t after = PWRCON(0);
+-        logf_msg("PWRCON(0) bit 6: 0x%08lx -> 0x%08lx",
+-                 (unsigned long)before, (unsigned long)after);
+-    }
+-
+-    /* Step 3: GPIO power enable — port 7 pin 1
+-     * FUN_0036d3f0(0x39, 1, 1) writes GPIOCMD to set this HIGH. */
+-    if (enable)
+-        GPIOCMD = VDEC_GPIO_CMD_ON;
+-    else
+-        GPIOCMD = VDEC_GPIO_CMD_OFF;
+-    logf_msg("GPIOCMD = 0x%08lx (GPIO 7.1 %s)",
+-             (unsigned long)(enable ? VDEC_GPIO_CMD_ON : VDEC_GPIO_CMD_OFF),
+-             enable ? "HIGH" : "LOW");
+-
+-    /* Brief delay for clocks/power to stabilize */
+-    rb->sleep(HZ / 10);
+-
+-    /* Log all PWRCON registers for analysis */
+-    if (log_fd >= 0)
+-    {
+-        int i;
+-        for (i = 0; i <= 4; i++)
+-            rb->fdprintf(log_fd, "[%08lx]   PWRCON(%d) = 0x%08lx\n",
+-                         *rb->current_tick, i, (unsigned long)PWRCON(i));
+-    }
+-
+-    /* Verify: try writing a test value to scaler and read it back */
+-    if (enable)
+-    {
+-        uint32_t test_before = VPP_SC_HSCALE;
+-        VPP_SC_HSCALE = 0x8000000;
+-        uint32_t test_after = VPP_SC_HSCALE;
+-        logf_msg("Write test: SC_HSCALE 0x%08lx -> write 0x08000000 -> read 0x%08lx %s",
+-                 (unsigned long)test_before, (unsigned long)test_after,
+-                 (test_after == 0x8000000) ? "OK!" : "FAILED");
+-    }
+-
+-    logf_msg("=== Full Power %s Done ===", enable ? "ON" : "OFF");
+-}
+-
+-/*
+- * ========================================================================
+- *  Register Status Reading
+- * ========================================================================
+- */
+-
+-struct vdec_status
+-{
+-    /* H.264 decoder blocks */
+-    uint32_t main_status;
+-    uint32_t core_cmd;
+-    uint32_t stat_irq;
+-    uint32_t stat_irqen;
+-    uint32_t outdma_status;
+-    uint32_t bsdma_cfg;
+-    uint32_t xform_cfg0;
+-
+-    /* VPP pipeline blocks */
+-    uint32_t sc_ctrl;
+-    uint32_t lc_mode;
+-    uint32_t pp_ctrl;
+-};
+-
+-static void vdec_read_status(struct vdec_status *st)
+-{
+-    logf_msg("--- Register Status Dump ---");
+-
+-    logf_msg("H.264 Decoder:");
+-    st->main_status  = log_reg_read("MAIN_STATUS",  &VDEC_MAIN_STATUS);
+-    st->core_cmd     = log_reg_read("CORE_CMD",     &VDEC_CORE_CMD);
+-    st->stat_irq     = log_reg_read("STAT_IRQ",     &VDEC_STAT_IRQ);
+-    st->stat_irqen   = log_reg_read("STAT_IRQEN",   &VDEC_STAT_IRQEN);
+-    st->outdma_status= log_reg_read("OUTDMA_STATUS", &VDEC_OUTDMA_STATUS);
+-    st->bsdma_cfg    = log_reg_read("BSDMA_CFG",    &VDEC_BSDMA_CFG);
+-    st->xform_cfg0   = log_reg_read("XFORM_CFG0",   &VDEC_XFORM_CFG0);
+-
+-    logf_msg("Video Post-Processing:");
+-    st->sc_ctrl      = log_reg_read("SC_CTRL",      &VPP_SC_CTRL);
+-    st->lc_mode      = log_reg_read("LC_MODE",      &VPP_LC_MODE);
+-    st->pp_ctrl      = log_reg_read("PP_CTRL",      &VPP_PP_CTRL);
+-
+-    logf_msg("--- End Status Dump ---");
+-}
+-
+-static void vdec_display_status(struct vdec_status *st)
+-{
+-    rb->lcd_clear_display();
+-    rb->lcd_putsf(0, 0, "=== H264 HW Status ===");
+-    rb->lcd_putsf(0, 1, "MAIN  :0x%08lx", (unsigned long)st->main_status);
+-    rb->lcd_putsf(0, 2, "CORE  :0x%08lx", (unsigned long)st->core_cmd);
+-    rb->lcd_putsf(0, 3, "IRQ   :0x%08lx", (unsigned long)st->stat_irq);
+-    rb->lcd_putsf(0, 4, "IRQEN :0x%08lx", (unsigned long)st->stat_irqen);
+-    rb->lcd_putsf(0, 5, "ODMA  :0x%08lx", (unsigned long)st->outdma_status);
+-    rb->lcd_putsf(0, 6, "BSDMA :0x%08lx", (unsigned long)st->bsdma_cfg);
+-    rb->lcd_putsf(0, 7, "XFORM :0x%08lx", (unsigned long)st->xform_cfg0);
+-    rb->lcd_putsf(0, 8, "--- VPP Pipeline ---");
+-    rb->lcd_putsf(0, 9, "SCALE :0x%08lx", (unsigned long)st->sc_ctrl);
+-    rb->lcd_putsf(0, 10, "LAYER :0x%08lx", (unsigned long)st->lc_mode);
+-    rb->lcd_putsf(0, 11, "POSTP :0x%08lx", (unsigned long)st->pp_ctrl);
+-    rb->lcd_putsf(0, 12, "PWR: %s  VPP: %s",
+-                  decoder_powered ? "ON" : "OFF",
+-                  pipeline_active ? "ON" : "OFF");
+-    rb->lcd_update();
+-    rb->button_get_w_tmo(HZ * 3);
+-}
+-
+-/*
+- * ========================================================================
+- *  Extended Register Dump
+- *
+- *  Reads a broader sweep of registers from each block and logs them.
+- * ========================================================================
+- */
+-
+-static void vdec_dump_regs(void)
+-{
+-    logf_msg("=== Extended Register Dump ===");
+-
+-    logf_msg("Decoder Core (0x39610000):");
+-    for (unsigned i = 0; i <= 0xA8; i += 4)
+-    {
+-        volatile uint32_t *reg = (REG32_PTR_T)(VDEC_CORE_BASE + i);
+-        char name[32];
+-        rb->snprintf(name, sizeof(name), "CORE+0x%03x", i);
+-        log_reg_read(name, reg);
+-    }
+-
+-    logf_msg("Status/IRQ (0x39650000):");
+-    for (unsigned i = 0; i <= 0x1C; i += 4)
+-    {
+-        volatile uint32_t *reg = (REG32_PTR_T)(VDEC_STATUS_BASE + i);
+-        char name[32];
+-        rb->snprintf(name, sizeof(name), "STAT+0x%03x", i);
+-        log_reg_read(name, reg);
+-    }
+-
+-    logf_msg("Output DMA (0x39660000):");
+-    for (unsigned i = 0; i <= 0x3C; i += 4)
+-    {
+-        volatile uint32_t *reg = (REG32_PTR_T)(VDEC_OUTDMA_BASE + i);
+-        char name[32];
+-        rb->snprintf(name, sizeof(name), "ODMA+0x%03x", i);
+-        log_reg_read(name, reg);
+-    }
+-
+-    logf_msg("Transform (0x39641000):");
+-    log_reg_read("XFORM+0x200", &VDEC_XFORM_CFG0);
+-    log_reg_read("XFORM+0x804", &VDEC_XFORM_QPCFG);
+-
+-    logf_msg("Scaler (0x39100000):");
+-    for (unsigned i = 0; i <= 0x44; i += 4)
+-    {
+-        volatile uint32_t *reg = (REG32_PTR_T)(VPP_SCALER_BASE + i);
+-        char name[32];
+-        rb->snprintf(name, sizeof(name), "SC+0x%03x", i);
+-        log_reg_read(name, reg);
+-    }
+-    log_reg_read("SC+0x200 (enable)", &VPP_SC_ENABLE);
+-    log_reg_read("SC+0x3C0 (go)",     &VPP_SC_GO);
+-
+-    logf_msg("Layer Ctrl (0x39200000):");
+-    for (unsigned i = 0; i <= 0x10; i += 4)
+-    {
+-        volatile uint32_t *reg = (REG32_PTR_T)(VPP_LAYER_BASE + i);
+-        char name[32];
+-        rb->snprintf(name, sizeof(name), "LC+0x%03x", i);
+-        log_reg_read(name, reg);
+-    }
+-    log_reg_read("LC+0x048 (dmacfg)", &VPP_LC_DMACFG);
+-    log_reg_read("LC+0x080 (dma0)",   &VPP_LC_DMAADDR0);
+-    log_reg_read("LC+0x084 (dma1)",   &VPP_LC_DMAADDR1);
+-
+-    logf_msg("Post-Proc (0x39300000):");
+-    log_reg_read("PP+0x000 (ctrl)",    &VPP_PP_CTRL);
+-    log_reg_read("PP+0x008 (mode)",    &VPP_PP_MODECFG);
+-    log_reg_read("PP+0x00C (outfmt)",  &VPP_PP_OUTFMT);
+-    log_reg_read("PP+0x010 (enable)",  &VPP_PP_ENABLE);
+-    log_reg_read("PP+0x180 (csc)",     &VPP_PP_CSCMODE);
+-    log_reg_read("PP+0x184 (csc_y)",   &VPP_PP_CSC_Y);
+-    log_reg_read("PP+0x188 (csc_cc)",  &VPP_PP_CSC_CBCR);
+-    log_reg_read("PP+0x18C (csc_ofs)", &VPP_PP_CSC_OFS);
+-    log_reg_read("PP+0x1C0 (pxfmt)",   &VPP_PP_OUTPIXFMT);
+-
+-    logf_msg("PWRCON state:");
+-    if (log_fd >= 0)
+-    {
+-        int i;
+-        for (i = 0; i <= 4; i++)
+-            rb->fdprintf(log_fd, "[%08lx]   PWRCON(%d) = 0x%08lx\n",
+-                         *rb->current_tick, i, (unsigned long)PWRCON(i));
+-    }
+-
+-    logf_msg("VIC status for IRQ %d (video decoder):", IRQ_VDEC);
+-    if (log_fd >= 0)
+-    {
+-        rb->fdprintf(log_fd, "[%08lx]   VIC0RAWINTR    = 0x%08lx (bit %d = %ld)\n",
+-                     *rb->current_tick, (unsigned long)VIC0RAWINTR,
+-                     IRQ_VDEC, (unsigned long)((VIC0RAWINTR >> IRQ_VDEC) & 1));
+-        rb->fdprintf(log_fd, "[%08lx]   VIC0IRQSTATUS  = 0x%08lx (bit %d = %ld)\n",
+-                     *rb->current_tick, (unsigned long)VIC0IRQSTATUS,
+-                     IRQ_VDEC, (unsigned long)((VIC0IRQSTATUS >> IRQ_VDEC) & 1));
+-        rb->fdprintf(log_fd, "[%08lx]   VIC0INTENABLE  = 0x%08lx (bit %d = %ld)\n",
+-                     *rb->current_tick, (unsigned long)VICINTENABLE(0),
+-                     IRQ_VDEC, (unsigned long)((VICINTENABLE(0) >> IRQ_VDEC) & 1));
+-    }
+-
+-    logf_msg("=== End Extended Dump ===");
+-
+-    rb->splashf(HZ * 2, "Dumped regs to %s", LOG_PATH);
+-}
+-
+-/*
+- * ========================================================================
+- *  IRQ Clear
+- *
+- *  Reproduces the interrupt acknowledgment from FUN_0004c758:
+- *    - Clears decoder core IRQ
+- *    - Clears DMA IRQ
+- *    - Clears output DMA
+- *    - Clears main status
+- * ========================================================================
+- */
+-
+-static void vdec_irq_clear(void)
+-{
+-    logf_msg("Clearing all video decoder IRQs");
+-
+-    VDEC_CORE_IRQCLR   = 0xFFFFFFFF;  /* 0x39610000 + 0x10000 */
+-    VDEC_BSDMA_IRQCLR  = 0xFFFFFFFF;  /* 0x39630000 + 0x100 */
+-    VDEC_OUTDMA_STATUS  = 0xFFFFFFFF;  /* 0x39660000 + 0x00 */
+-    VDEC_MAIN_STATUS    = 0xFFFFFFFF;  /* 0x39600000 + 0x00 */
+-
+-    /* Read back to verify */
+-    uint32_t main_after = VDEC_MAIN_STATUS;
+-    uint32_t outdma_after = VDEC_OUTDMA_STATUS;
+-
+-    logf_msg("After clear: MAIN=0x%08lx OUTDMA=0x%08lx",
+-             (unsigned long)main_after, (unsigned long)outdma_after);
+-
+-    rb->splashf(HZ, "IRQs cleared: M=%08lx O=%08lx",
+-                (unsigned long)main_after, (unsigned long)outdma_after);
+-}
+-
+-/*
+- * ========================================================================
+- *  Video Post-Processing Pipeline Init
+- *
+- *  Reproduces the startup sequence from FUN_00168450:
+- *    1. Init scaler @ 0x39100000
+- *    2. Init layer controller @ 0x39200000
+- *    3. Init post-processor @ 0x39300000
+- *
+- *  Each block follows the same control register pattern:
+- *    Bit 0 = enable, Bit 1 = busy (read-only)
+- * ========================================================================
+- */
+-
+-/* Wait for a VPP block to go idle (bit 1 = 0) */
+-static bool vpp_wait_idle(volatile uint32_t *ctrl, const char *name)
+-{
+-    int timeout = VPP_IDLE_TIMEOUT;
+-    while ((*ctrl & VPP_CTRL_BUSY) && --timeout > 0)
+-        rb->sleep(1);  /* ~10ms per tick */
+-
+-    if (timeout <= 0)
+-    {
+-        logf_msg("TIMEOUT waiting for %s idle (ctrl=0x%08lx)",
+-                 name, (unsigned long)*ctrl);
+-        return false;
+-    }
+-    logf_msg("%s now idle (ctrl=0x%08lx)", name, (unsigned long)*ctrl);
+-    return true;
+-}
+-
+-static void vpp_init_scaler(void)
+-{
+-    logf_msg("Init Scaler @ 0x%08x", VPP_SCALER_BASE);
+-
+-    /* Clear enable, preserve status bits */
+-    VPP_SC_CTRL &= 0x02;
+-
+-    /* Clear configuration registers */
+-    VPP_SC_CFG1 = 0;
+-    VPP_SC_CFG2 = 0;
+-    VPP_SC_CFG3 = 0;
+-
+-    /* Set 1:1 scale factors (0x8000000 = 1.0 in 4.28 fixed-point) */
+-    VPP_SC_HSCALE  = 0x8000000;
+-    VPP_SC_VSCALE  = 0x8000000;
+-    VPP_SC_HSCALE2 = 0x8000000;
+-    VPP_SC_VSCALE2 = 0x8000000;
+-    VPP_SC_VSCALE3 = 0x8000000;
+-
+-    /* Filter configuration */
+-    VPP_SC_LUMATAPS = 0x40;  /* luma filter tap count */
+-    VPP_SC_LUMABITS = 0x10;  /* luma precision/phase bits */
+-
+-    /* Enable filter block */
+-    VPP_SC_ENABLE = 1;
+-    VPP_SC_COMMIT = 1;
+-
+-    logf_msg("Scaler init complete");
+-}
+-
+-static void vpp_init_layer(void)
+-{
+-    logf_msg("Init Layer Controller @ 0x%08x", VPP_LAYER_BASE);
+-
+-    /* Layer mode */
+-    VPP_LC_MODE = 6;
+-    VPP_LC_ENABLE = 0;
+-    VPP_LC_PIXFMT = 0;
+-    VPP_LC_PIXDETAIL = 0;
+-
+-    /* Commit */
+-    VPP_LC_COMMIT = 1;
+-
+-    logf_msg("Layer controller init complete");
+-}
+-
+-static void vpp_init_postproc(void)
+-{
+-    logf_msg("Init Post-Processor @ 0x%08x", VPP_POSTPROC_BASE);
+-
+-    /* Clear enable */
+-    VPP_PP_CTRL &= 0x02;
+-
+-    /* Output format: progressive */
+-    VPP_PP_OUTFMT = 6;
+-
+-    /* Pipeline enable */
+-    VPP_PP_ENABLE = 1;
+-
+-    /* Identity color matrix (0x800 = 1.0 in 1.11 fixed-point) */
+-    for (int i = 0; i < 6; i++)
+-        VPP_PP_CMAT(i) = 0x800;
+-
+-    /* BT.601 color space conversion */
+-    VPP_PP_CSCMODE = (VPP_PP_CSCMODE & 0xE0) | 0x10;
+-    VPP_PP_CSC_Y    = 0x800000;  /* Y coeff = 1.0 (8.24 FP) */
+-    VPP_PP_CSC_CBCR = 0x800000;  /* CbCr coeff = 1.0 */
+-    VPP_PP_CSC_OFS  = 0x80;      /* 128 offset for unsigned chroma */
+-    VPP_PP_CSC_RSV  = 0;
+-
+-    /* Output pixel format */
+-    VPP_PP_OUTPIXFMT = 0x11;
+-
+-    /* Clear and commit */
+-    VPP_PP_CLEAR  = 0;
+-    VPP_PP_COMMIT = 1;
+-
+-    logf_msg("Post-processor init complete");
+-}
+-
+-static void vpp_init_pipeline(void)
+-{
+-    if (!decoder_powered)
+-    {
+-        rb->splash(HZ, "Power on decoder first!");
+-        return;
+-    }
+-
+-    logf_msg("=== VPP Pipeline Init ===");
+-
+-    /* Order matters: scaler -> layer -> postproc (from firmware RE) */
+-    vpp_init_scaler();
+-    vpp_init_layer();
+-    vpp_init_postproc();
+-
+-    pipeline_active = true;
+-
+-    logf_msg("=== VPP Pipeline Init Done ===");
+-    rb->splash(HZ, "VPP pipeline initialized");
+-}
+-
+-/*
+- * ========================================================================
+- *  Video Post-Processing Pipeline Shutdown
+- *
+- *  Reproduces the shutdown from FUN_00166d9c (param2=0):
+- *    1. Disable post-processor, wait idle
+- *    2. Disable layer controller, wait idle
+- *    3. Disable scaler, wait idle
+- * ========================================================================
+- */
+-
+-static void vpp_shutdown_pipeline(void)
+-{
+-    logf_msg("=== VPP Pipeline Shutdown ===");
+-
+-    /* Reverse order: postproc -> layer -> scaler */
+-
+-    logf_msg("Disabling post-processor...");
+-    VPP_PP_CTRL &= ~VPP_CTRL_ENABLE;
+-    vpp_wait_idle(&VPP_PP_CTRL, "PostProc");
+-
+-    logf_msg("Disabling layer controller...");
+-    VPP_LC_MODE &= ~VPP_CTRL_ENABLE;
+-    vpp_wait_idle(&VPP_LC_MODE, "Layer");
+-
+-    logf_msg("Disabling scaler...");
+-    VPP_SC_CTRL &= ~VPP_CTRL_ENABLE;
+-    vpp_wait_idle(&VPP_SC_CTRL, "Scaler");
+-
+-    pipeline_active = false;
+-
+-    logf_msg("=== VPP Pipeline Shutdown Done ===");
+-    rb->splash(HZ, "VPP pipeline shut down");
+-}
+-
+-/*
+- * ========================================================================
+- *  H.264 Slice Submission Skeleton
+- *
+- *  This reproduces the exact register write sequence from FUN_000692e0
+- *  (h264_slice_submit) in the iPod Classic firmware. It is DISABLED
+- *  by default — this is documentation in code form.
+- *
+- *  Calling this without a valid bitstream and properly configured
+- *  reference frames would hang the decoder or corrupt memory.
+- * ========================================================================
+- */
+-
+-#if 0  /* DISABLED - skeleton only, do not enable without valid NAL data */
+-static void h264_submit_slice(
+-    void     *bitstream_phys,   /* physical address of NAL unit data */
+-    uint32_t  bitstream_size,   /* size in bytes */
+-    uint16_t  pic_width,        /* picture width in pixels */
+-    uint16_t  pic_height,       /* picture height in pixels */
+-    uint8_t   num_ref_frames,   /* from SPS: max number of reference frames */
+-    uint8_t   chroma_format,    /* chroma_format_idc (usually 1 = 4:2:0) */
+-    uint32_t  slice_cfg,        /* packed: weighted_pred | transform_8x8 |
+-                                   direct_spatial | entropy_mode | slice_type */
+-    uint8_t   num_ref_idx,      /* num_ref_idx_active */
+-    uint8_t   deblock_mode,     /* deblocking filter mode */
+-    int8_t    chroma_qp_offset  /* chroma QP offset from PPS */
+-)
+-{
+-    uint32_t mb_width  = pic_width  >> 4;  /* macroblocks = pixels / 16 */
+-    uint32_t mb_height = pic_height >> 4;
+-    uint32_t total_mbs = mb_width * mb_height;
+-
+-    /* Compute log2(total_mbs) for MB config register */
+-    uint32_t log2_mbs = 0;
+-    uint32_t tmp = total_mbs;
+-    while (tmp > 1) { tmp >>= 1; log2_mbs++; }
+-
+-    /* 1. Transform unit configuration */
+-    VDEC_XFORM_QPCFG = ((uint32_t)chroma_qp_offset << 8) | 0x01;
+-
+-    /* 2. Deblocking filter configuration */
+-    VDEC_STAT_DEBLOCK = deblock_mode;
+-
+-    /* 3. Decoder core: slice parameters */
+-    VDEC_CORE_SLICECFG = slice_cfg | 0x0C02;  /* OR'd with constant */
+-    VDEC_CORE_SLICEHDR = num_ref_idx;
+-
+-    /* 4. Macroblock configuration:
+-     *    bits[7:0]   = chroma_format
+-     *    bits[11:4]  = log2(total_mbs) << 4
+-     *    bits[23:8]  = num_ref_frames << 8 */
+-    VDEC_CORE_MBCFG = (num_ref_frames << 8) | (log2_mbs << 4) | chroma_format;
+-    VDEC_CORE_NUMREF = num_ref_frames;
+-    VDEC_CORE_RSV0 = 0;
+-    VDEC_CORE_RSV1 = 0;
+-
+-    /* 5. Start decode command */
+-    VDEC_CORE_CMD = 3;
+-
+-    /* 6. Bitstream DMA setup */
+-    VDEC_BSDMA_CLEAR   = 0xFFFFFFFF;
+-    VDEC_BSDMA_SRCADDR = (uint32_t)(uintptr_t)bitstream_phys;
+-    VDEC_BSDMA_ENDADDR = (uint32_t)(uintptr_t)bitstream_phys + bitstream_size;
+-
+-    /* 7. Start DMA */
+-    VDEC_BSDMA_START = 2;
+-
+-    /* After this, firmware calls h264_wait_complete(1, 3)
+-     * which polls the status register or waits on a semaphore
+-     * for the FrameDone interrupt (bit 0x40 in OUTDMA_STATUS) */
+-}
+-#endif  /* disabled skeleton */
+-
+-/*
+- * ========================================================================
+- *  Menu and Plugin Entry Point
+- * ========================================================================
+- */
+-
+-enum menu_action {
+-    MENU_FULL_POWER_ON = 0,
+-    MENU_READ_STATUS,
+-    MENU_INIT_VPP,
+-    MENU_DUMP_REGS,
+-    MENU_SHUTDOWN_VPP,
+-    MENU_CLEAR_IRQS,
+-    MENU_FULL_POWER_OFF,
+-    MENU_QUIT,
+-};
+-
+-enum plugin_status plugin_start(const void *parameter)
+-{
+-    (void)parameter;
+-
+-    int selection = 0;
+-    bool quit = false;
+-    struct vdec_status st;
+-
+-    MENUITEM_STRINGLIST(menu, "H264 Video Decoder PoC", NULL,
+-                        "FULL Power ON (gate+GPIO)",
+-                        "Read HW status",
+-                        "Init VPP pipeline",
+-                        "Dump all regs -> log",
+-                        "Shutdown VPP",
+-                        "Clear IRQs",
+-                        "FULL Power OFF",
+-                        "Quit");
+-
+-    log_open();
+-    logf_msg("Plugin started");
+-    if (log_fd >= 0)
+-    {
+-        int i;
+-        for (i = 0; i <= 4; i++)
+-            rb->fdprintf(log_fd, "[%08lx]   PWRCON(%d) = 0x%08lx\n",
+-                         *rb->current_tick, i, (unsigned long)PWRCON(i));
+-    }
+-
+-    while (!quit)
+-    {
+-        switch (rb->do_menu(&menu, &selection, NULL, false))
+-        {
+-            case MENU_FULL_POWER_ON:
+-                if (decoder_powered)
+-                {
+-                    rb->splash(HZ, "Already powered on");
+-                    break;
+-                }
+-                vdec_full_power(true);
+-                rb->splash(HZ, "Full power sequence done");
+-                break;
+-
+-            case MENU_READ_STATUS:
+-                if (!decoder_powered)
+-                {
+-                    rb->splash(HZ, "Power on decoder first!");
+-                    break;
+-                }
+-                rb->memset(&st, 0, sizeof(st));
+-                vdec_read_status(&st);
+-                vdec_display_status(&st);
+-                break;
+-
+-            case MENU_INIT_VPP:
+-                vpp_init_pipeline();
+-                break;
+-
+-            case MENU_SHUTDOWN_VPP:
+-                if (!pipeline_active)
+-                {
+-                    rb->splash(HZ, "Pipeline not active");
+-                    break;
+-                }
+-                vpp_shutdown_pipeline();
+-                break;
+-
+-            case MENU_CLEAR_IRQS:
+-                if (!decoder_powered)
+-                {
+-                    rb->splash(HZ, "Power on decoder first!");
+-                    break;
+-                }
+-                vdec_irq_clear();
+-                break;
+-
+-            case MENU_DUMP_REGS:
+-                if (!decoder_powered)
+-                {
+-                    rb->splash(HZ, "Power on decoder first!");
+-                    break;
+-                }
+-                vdec_dump_regs();
+-                break;
+-
+-            case MENU_FULL_POWER_OFF:
+-                if (pipeline_active)
+-                    vpp_shutdown_pipeline();
+-                if (decoder_powered)
+-                    vdec_full_power(false);
+-                rb->splash(HZ, "Full power off done");
+-                break;
+-
+-            case MENU_QUIT:
+-            default:
+-                quit = true;
+-                break;
+-        }
+-    }
+-
+-    /* Clean shutdown */
+-    if (pipeline_active)
+-    {
+-        logf_msg("Cleanup: shutting down VPP pipeline");
+-        vpp_shutdown_pipeline();
+-    }
+-    if (decoder_powered)
+-    {
+-        logf_msg("Cleanup: full power off");
+-        vdec_full_power(false);
+-    }
+-
+-    logf_msg("Plugin exit OK");
+-    log_close();
+-
+-    return PLUGIN_OK;
+-}
+diff --git a/apps/plugins/pictureflow/pictureflow.c b/apps/plugins/pictureflow/pictureflow.c
+index 394b58680..e2ead5a28 100644
+--- a/apps/plugins/pictureflow/pictureflow.c
++++ b/apps/plugins/pictureflow/pictureflow.c
+@@ -241,19 +241,6 @@ static pix_t pf_lst_color;    /* selector text color */
+ static unsigned int pf_bg_rb;  /* pf_bg_color & 0xf81f */
+ static unsigned int pf_bg_g;   /* pf_bg_color & 0x7e0 */
+ 
+-#ifdef HAVE_ALBUMART
+-static void pf_update_dynamic_colors(void)
+-{
+-    pf_bg_color = (pix_t)rb->dynamic_colors_resolve(rb->global_settings->bg_color);
+-    pf_fg_color = (pix_t)rb->dynamic_colors_resolve(rb->global_settings->fg_color);
+-    pf_lss_color = (pix_t)rb->dynamic_colors_resolve(rb->global_settings->lss_color);
+-    pf_lse_color = (pix_t)rb->dynamic_colors_resolve(rb->global_settings->lse_color);
+-    pf_lst_color = (pix_t)rb->dynamic_colors_resolve(rb->global_settings->lst_color);
+-    pf_bg_rb = pf_bg_color & 0xf81f;
+-    pf_bg_g  = pf_bg_color & 0x7e0;
+-}
+-#endif
+-
+ /* Interpolate between pf_bg_color (brightness=0) and pf_fg_color (brightness=255) */
+ static inline pix_t pf_color_mix(int brightness)
+ {
+@@ -4919,13 +4906,6 @@ static bool init(void)
+     pf_lss_color = (pix_t)rb->global_settings->lss_color;
+     pf_lse_color = (pix_t)rb->global_settings->lse_color;
+     pf_lst_color = (pix_t)rb->global_settings->lst_color;
+-#ifdef HAVE_ALBUMART
+-    pf_bg_color = (pix_t)rb->dynamic_colors_resolve(pf_bg_color);
+-    pf_fg_color = (pix_t)rb->dynamic_colors_resolve(pf_fg_color);
+-    pf_lss_color = (pix_t)rb->dynamic_colors_resolve(pf_lss_color);
+-    pf_lse_color = (pix_t)rb->dynamic_colors_resolve(pf_lse_color);
+-    pf_lst_color = (pix_t)rb->dynamic_colors_resolve(pf_lst_color);
+-#endif
+     pf_bg_rb = pf_bg_color & 0xf81f;
+     pf_bg_g  = pf_bg_color & 0x7e0;
+ #endif
+@@ -5171,9 +5151,6 @@ static int pictureflow_main(void)
+         current_update = *rb->current_tick;
+         frames++;
+ 
+-#if defined(HAVE_LCD_COLOR) && defined(HAVE_ALBUMART)
+-        pf_update_dynamic_colors();
+-#endif
+         update_scroll_lines();
+ 
+         /* Handle states */
+diff --git a/apps/settings.h b/apps/settings.h
+index 4632484ce..b566163d9 100644
+--- a/apps/settings.h
++++ b/apps/settings.h
+@@ -647,9 +647,6 @@ struct user_settings
+     int lse_color; /* end color for the selector gradient */
+     int lst_color; /* color of the text for the selector */
+     unsigned char colors_file[MAX_FILENAME+1];
+-#ifdef HAVE_ALBUMART
+-    bool dynamic_colors; /* auto-color from album art */
+-#endif
+ #endif
+ 
+     int browser_default;        /* Default browser when accessed from WPS */
+diff --git a/apps/settings_list.c b/apps/settings_list.c
+index 4ac206b5b..b1192d266 100644
+--- a/apps/settings_list.c
++++ b/apps/settings_list.c
+@@ -2188,10 +2188,6 @@ const struct settings_list settings[] = {
+ #ifdef HAVE_LCD_COLOR
+     TEXT_SETTING(F_THEMESETTING|F_NEEDAPPLY, colors_file, "filetype colours", "-",
+                      THEME_DIR "/", ".colours"),
+-#ifdef HAVE_ALBUMART
+-    OFFON_SETTING(0, dynamic_colors, LANG_DYNAMIC_COLORS, true,
+-                  "dynamic colors", NULL),
+-#endif
+ #endif
+ #ifdef HAVE_BUTTON_LIGHT
+     TABLE_SETTING_LIST(F_TIME_SETTING | F_ALLOW_ARBITRARY_VALS,

@@ -15,7 +15,7 @@ rb = subprocess.Popen(["./rockboxui", "--nobackground"], cwd=simdir, env=env, st
 def x(*a):
     return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout.strip()
 wid = ""
-for _ in range(50):
+for _ in range(150):  # up to 30 s: the first start can be slow
     time.sleep(0.2)
     wid = x("search", "--name", "iPod")
     if wid: wid = wid.split()[0]; break
