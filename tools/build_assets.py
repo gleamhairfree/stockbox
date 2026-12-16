@@ -301,6 +301,15 @@ CL_SEL_TOP = "7ab3f3"   # selection bar: top colour
 CL_SEL_BOT = "1b5ecb"   # selection bar: bottom colour
 
 
+# Classic main menu: items whose pane shows a big icon instead of the album
+# art, as (icon number from apps/gui/icon.h, picture).  Frame n of
+# pane_icons.bmp is entry n here; StockBox-Classic.sbs lists the same
+# numbers in the same order.
+CLASSIC_PANE_ICONS = [(29, "folder"), (2, "playlist"), (9, "plugins"),
+                      (10, "bookmark"), (20, "gear"), (24, "info")]
+PANE_ICON_BOX = (24, 18, 110)   # x, y, size of an icon frame inside the pane
+
+
 def build_classic(out):
     os.makedirs(out, exist_ok=True)
     bat, chg = battery_frames("classic")
@@ -345,6 +354,30 @@ def build_classic(out):
     # main menu right pane without artwork, 158x218 (x 162-319)
     pane = stock_noart(158, 218, 79, 109, 92)
     save_bmp(flatten(pane, hexc("ffffff")), os.path.join(out, "pane_noart.bmp"))
+
+    # main menu pane for items without artwork: dark charcoal gradient
+    # (backdrop) and big white icons, chosen by the selected item's icon
+    # number (%LI); see CLASSIC_PANE_ICONS and the sbs.
+    dark = vgrad(158, 218, [(0, hexc("5d6267")), (0.55, hexc("2c3034")), (1, hexc("0f1012"))])
+    glow, gd = L(158, 218)
+    gd.ellipse([s(-10), s(-20), s(168), s(150)], fill=55)
+    glow = downL(glow).filter(ImageFilter.GaussianBlur(28))
+    dark.alpha_composite(mask_fill(glow, hexc("ffffff")))
+    save_bmp(flatten(dark, hexc("000000")), os.path.join(out, "pane_dark.bmp"))
+    ix, iy, iw = PANE_ICON_BOX
+    fr = []
+    for _, kind in CLASSIC_PANE_ICONS:
+        im = dark.crop((ix, iy, ix + iw, iy + iw))
+        k = 98 / 22
+        m = menu_icon_mask(kind, k=k)
+        off = (iw - m.width // SS) // 2
+        mk = downL(m)
+        sh = mk.filter(ImageFilter.GaussianBlur(2.5))
+        im.alpha_composite(mask_fill(sh, hexc("000000", 150)), (off, off + 3))
+        fill = vgrad(mk.width, mk.height, [(0, hexc("ffffff")), (1, hexc("cdd1d6"))])
+        im.alpha_composite(mask_fill(mk, fill), (off, off))
+        fr.append(im)
+    save_bmp(flatten(strip(fr), hexc("000000")), os.path.join(out, "pane_icons.bmp"))
 
     # list scroll bar: track 8x218 and thumb 8x30
     tr = Image.new("RGBA", (8, 218), (0, 0, 0, 0))
@@ -453,68 +486,76 @@ MO_ACCENT = "fa2d48"   # Apple Music red
 MO_SEL = "e5e5ea"      # selected row
 
 
-def menu_icon(kind, size=22, col=MO_ACCENT):
-    m, d = L(size, size)
+def menu_icon_mask(kind, size=22, k=1.0):
+    """Mask of a menu icon drawn on a 22-unit grid, scaled by k."""
+    m, d = L(int(round(size * k)), int(round(size * k)))
+
+    def t(v):
+        return s(v * k)
     S = size
     if kind == "note":       # Database (music)
-        d.rectangle([s(12.2), s(2.5), s(14.3), s(16)], fill=255)
-        d.polygon([(s(12.2), s(2.5)), (s(18.5), s(4.5)), (s(18.5), s(8.5)), (s(14.3), s(7.2))], fill=255)
-        e = Image.new("L", (s(10), s(8)), 0)
-        ImageDraw.Draw(e).ellipse([0, 0, s(8.6), s(6.2)], fill=255)
+        d.rectangle([t(12.2), t(2.5), t(14.3), t(16)], fill=255)
+        d.polygon([(t(12.2), t(2.5)), (t(18.5), t(4.5)), (t(18.5), t(8.5)), (t(14.3), t(7.2))], fill=255)
+        e = Image.new("L", (t(10), t(8)), 0)
+        ImageDraw.Draw(e).ellipse([0, 0, t(8.6), t(6.2)], fill=255)
         e = e.rotate(20, expand=True, resample=Image.BICUBIC)
-        m.paste(255, (s(5.6), s(13.4)), e)
+        m.paste(255, (t(5.6), t(13.4)), e)
     elif kind == "folder":   # Files
-        d.rounded_rectangle([s(2), s(5), s(10), s(9)], radius=s(1.5), fill=255)
-        d.rounded_rectangle([s(2), s(7), s(20), s(18)], radius=s(2), fill=255)
+        d.rounded_rectangle([t(2), t(5), t(10), t(9)], radius=t(1.5), fill=255)
+        d.rounded_rectangle([t(2), t(7), t(20), t(18)], radius=t(2), fill=255)
     elif kind == "playcircle":  # Resume playback
-        d.ellipse([s(1.5), s(1.5), s(20.5), s(20.5)], fill=255)
-        d.polygon([(s(8.6), s(6.2)), (s(16), s(11)), (s(8.6), s(15.8))], fill=0)
+        d.ellipse([t(1.5), t(1.5), t(20.5), t(20.5)], fill=255)
+        d.polygon([(t(8.6), t(6.2)), (t(16), t(11)), (t(8.6), t(15.8))], fill=0)
     elif kind == "gear":     # Settings
         cx = cy = S / 2
         for i in range(8):
             a = i * math.pi / 4
             x, y = cx + math.cos(a) * 7.6, cy + math.sin(a) * 7.6
-            d.ellipse([s(x - 2.3), s(y - 2.3), s(x + 2.3), s(y + 2.3)], fill=255)
-        d.ellipse([s(cx - 7.2), s(cy - 7.2), s(cx + 7.2), s(cy + 7.2)], fill=255)
-        d.ellipse([s(cx - 2.8), s(cy - 2.8), s(cx + 2.8), s(cy + 2.8)], fill=0)
+            d.ellipse([t(x - 2.3), t(y - 2.3), t(x + 2.3), t(y + 2.3)], fill=255)
+        d.ellipse([t(cx - 7.2), t(cy - 7.2), t(cx + 7.2), t(cy + 7.2)], fill=255)
+        d.ellipse([t(cx - 2.8), t(cy - 2.8), t(cx + 2.8), t(cy + 2.8)], fill=0)
     elif kind == "mic":      # Recording
-        d.rounded_rectangle([s(7.5), s(1.5), s(14.5), s(13)], radius=s(3.5), fill=255)
-        d.arc([s(4.5), s(5), s(17.5), s(16.5)], 0, 180, fill=255, width=s(1.8))
-        d.rectangle([s(10.1), s(16.2), s(11.9), s(19.5)], fill=255)
-        d.rectangle([s(7), s(19), s(15), s(20.5)], fill=255)
+        d.rounded_rectangle([t(7.5), t(1.5), t(14.5), t(13)], radius=t(3.5), fill=255)
+        d.arc([t(4.5), t(5), t(17.5), t(16.5)], 0, 180, fill=255, width=t(1.8))
+        d.rectangle([t(10.1), t(16.2), t(11.9), t(19.5)], fill=255)
+        d.rectangle([t(7), t(19), t(15), t(20.5)], fill=255)
     elif kind == "playlist":  # Playlists
         for i, w in enumerate((12, 12, 8)):
             y = 4.5 + i * 5
-            d.rounded_rectangle([s(1.5), s(y), s(1.5 + w), s(y + 2)], radius=s(1), fill=255)
-        d.rectangle([s(16), s(9), s(17.8), s(18.5)], fill=255)
-        d.polygon([(s(16), s(9)), (s(20.5), s(10.5)), (s(20.5), s(13)), (s(17.8), s(12.2))], fill=255)
-        d.ellipse([s(11.8), s(15.6), s(17.8), s(20)], fill=255)
+            d.rounded_rectangle([t(1.5), t(y), t(1.5 + w), t(y + 2)], radius=t(1), fill=255)
+        d.rectangle([t(16), t(9), t(17.8), t(18.5)], fill=255)
+        d.polygon([(t(16), t(9)), (t(20.5), t(10.5)), (t(20.5), t(13)), (t(17.8), t(12.2))], fill=255)
+        d.ellipse([t(11.8), t(15.6), t(17.8), t(20)], fill=255)
     elif kind == "plugins":  # Plugins: 2x2 rounded tiles
         for x0, y0 in ((2, 2), (12, 2), (2, 12), (12, 12)):
-            d.rounded_rectangle([s(x0), s(y0), s(x0 + 8), s(y0 + 8)], radius=s(2.2), fill=255)
+            d.rounded_rectangle([t(x0), t(y0), t(x0 + 8), t(y0 + 8)], radius=t(2.2), fill=255)
     elif kind == "info":     # System
-        d.ellipse([s(1.5), s(1.5), s(20.5), s(20.5)], fill=255)
-        d.ellipse([s(9.6), s(5), s(12.4), s(7.8)], fill=0)
-        d.rounded_rectangle([s(9.8), s(9.4), s(12.2), s(16.8)], radius=s(1), fill=0)
+        d.ellipse([t(1.5), t(1.5), t(20.5), t(20.5)], fill=255)
+        d.ellipse([t(9.6), t(5), t(12.4), t(7.8)], fill=0)
+        d.rounded_rectangle([t(9.8), t(9.4), t(12.2), t(16.8)], radius=t(1), fill=0)
     elif kind == "bookmark":  # Shortcuts / Bookmarks
-        d.polygon([(s(5), s(2)), (s(17), s(2)), (s(17), s(20)), (s(11), s(15)), (s(5), s(20))], fill=255)
+        d.polygon([(t(5), t(2)), (t(17), t(2)), (t(17), t(20)), (t(11), t(15)), (t(5), t(20))], fill=255)
     elif kind == "eq":       # Equaliser / sound
         for i, (h0, h1) in enumerate(((8, 14), (4, 18), (6, 16), (2, 20), (7, 15), (9, 13))):
             x = 2.5 + i * 3.4
-            d.rounded_rectangle([s(x), s(h0), s(x + 1.8), s(h1)], radius=s(0.9), fill=255)
+            d.rounded_rectangle([t(x), t(h0), t(x + 1.8), t(h1)], radius=t(0.9), fill=255)
     elif kind == "radio":
-        d.ellipse([s(9), s(4), s(13), s(8)], fill=255)
+        d.ellipse([t(9), t(4), t(13), t(8)], fill=255)
         for r in (5.5, 9):
-            d.arc([s(11 - r), s(6 - r), s(11 + r), s(6 + r)], 200, 340, fill=255, width=s(1.6))
-        d.polygon([(s(11), s(7)), (s(15), s(20)), (s(7), s(20))], fill=255)
+            d.arc([t(11 - r), t(6 - r), t(11 + r), t(6 + r)], 200, 340, fill=255, width=t(1.6))
+        d.polygon([(t(11), t(7)), (t(15), t(20)), (t(7), t(20))], fill=255)
     elif kind == "covers":   # Cover Flow: a cover between two tilted ones
-        d.polygon([(s(0.5), s(6)), (s(7), s(4.5)), (s(7), s(15.5)), (s(0.5), s(14))], fill=150)
-        d.polygon([(s(21.5), s(6)), (s(15), s(4.5)), (s(15), s(15.5)), (s(21.5), s(14))], fill=150)
-        d.rectangle([s(4.6), s(2.4), s(17.4), s(16.6)], fill=0)
-        d.rounded_rectangle([s(6), s(3.6), s(16), s(15.4)], radius=s(1), fill=255)
+        d.polygon([(t(0.5), t(6)), (t(7), t(4.5)), (t(7), t(15.5)), (t(0.5), t(14))], fill=150)
+        d.polygon([(t(21.5), t(6)), (t(15), t(4.5)), (t(15), t(15.5)), (t(21.5), t(14))], fill=150)
+        d.rectangle([t(4.6), t(2.4), t(17.4), t(16.6)], fill=0)
+        d.rounded_rectangle([t(6), t(3.6), t(16), t(15.4)], radius=t(1), fill=255)
         # reflection
-        d.rounded_rectangle([s(6), s(16.8), s(16), s(19.4)], radius=s(0.8), fill=110)
-    return down(mask_fill(m, hexc(col)))
+        d.rounded_rectangle([t(6), t(16.8), t(16), t(19.4)], radius=t(0.8), fill=110)
+    return m
+
+
+def menu_icon(kind, size=22, col=MO_ACCENT):
+    return down(mask_fill(menu_icon_mask(kind, size), hexc(col)))
 
 
 # item icon number -> picture (see apps/gui/icon.h, enum themable_icons)

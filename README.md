@@ -5,8 +5,10 @@ original iPod software. It comes in two styles, each with an alternative
 version, and all four share their fonts and artwork:
 
 * **StockBox Classic**: the 2007 iPod classic interface. It has the silver
-  title bar, blue gradient selection, an artwork pane beside the main menu,
-  and the glossy Now Playing screen.
+  title bar, blue gradient selection, a pane beside the main menu that
+  follows the selection (album art for the music items, a big icon for
+  Files, Playlists, Plugins, Shortcuts, Settings and System), and the glossy
+  Now Playing screen.
 * **StockBox Modern**: a cleaner, Apple Music-style take. It has a large
   bold title, red icons, a light grey selection, thin separators and a big
   album cover on Now Playing.
