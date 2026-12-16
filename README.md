@@ -59,7 +59,11 @@ Notes:
   decode progressive JPEGs. About 500×500 is plenty.
 * **Settings the theme sets:** list icons are on, using a blank icon set.
   The themes use them to decide where chevrons go. The scroll bar setting is
-  off, because the skin draws its own.
+  off, because the skin draws its own. Text that's too long scrolls
+  smoothly: 1 pixel at a time, about 33 times a second (scroll speed 15,
+  scroll step 1). Picking the theme replaces your own scroll settings; you
+  can change them again under Settings → General Settings → Display →
+  Scrolling.
 * **Rockbox's own screens:** some screens, such as the equaliser,
   recording and plugins, are drawn by Rockbox itself and only take the
   theme's colours and fonts.
