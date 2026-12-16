@@ -2,7 +2,7 @@
 # Screenshot test runs of a StockBox variant in the Rockbox UI simulator.
 #
 # usage: tools/sim/run_tests.sh VARIANT [SCENARIO...]
-#   VARIANT   StockBox-Classic or StockBox-Modern
+#   VARIANT   StockBox-Classic, StockBox-Classic-Light or StockBox-Modern
 #   SCENARIO  tour edge hold settings context scroll coverflow  (default: all)
 #
 # environment:
@@ -30,8 +30,16 @@ if grep -q "Cover Flow" "$SIM/rockboxui"; then TO_SETTINGS='k:Up*2'; else TO_SET
 deploy() {
     cp -r "$REPO/.rockbox/." "$DISK/.rockbox/"
     if [ -n "$CHECKWPS" ]; then
-        (cd "$DISK" && for f in .rockbox/wps/$VARIANT.sbs .rockbox/wps/$VARIANT.wps; do
-            "$CHECKWPS" "$f" 2>&1 | grep -q "parsed OK" || { echo "checkwps FAILED: $f"; "$CHECKWPS" "$f"; exit 1; }
+        # the skins the config names; checkwps runs on the host, so images
+        # given by absolute path (/.rockbox/...) are pointed at the sim disk
+        (cd "$DISK" && for f in $(sed -n 's#^\(wps\|sbs\): /##p' "$REPO/.rockbox/themes/$VARIANT.cfg"); do
+            c=$f
+            if grep -q ',/\.rockbox/' "$f"; then
+                c=$(dirname "$f")/.checkwps-$(basename "$f")
+                sed "s#,/\.rockbox/#,$DISK/.rockbox/#g" "$f" > "$c"
+            fi
+            "$CHECKWPS" "$c" 2>&1 | grep -q "parsed OK" || { echo "checkwps FAILED: $f"; "$CHECKWPS" "$c"; exit 1; }
+            [ "$c" = "$f" ] || rm -f "$c"
         done)
     fi
     grep -v '^#' "$REPO/.rockbox/themes/$VARIANT.cfg" > "$DISK/.rockbox/config.cfg"

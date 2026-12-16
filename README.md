@@ -1,8 +1,8 @@
 # StockBox
 
 A Rockbox theme for the iPod classic (6G/7G, 320×240) that looks like the
-original iPod software. It comes in two variants that share their fonts and
-artwork:
+original iPod software. It comes in two styles, each with an alternative
+version, and all four share their fonts and artwork:
 
 * **StockBox Classic**: the 2007 iPod classic interface. It has the silver
   title bar, blue gradient selection, an artwork pane beside the main menu,
@@ -10,6 +10,13 @@ artwork:
 * **StockBox Modern**: a cleaner, Apple Music-style take. It has a large
   bold title, red icons, a light grey selection, thin separators and a big
   album cover on Now Playing.
+
+| Theme file | What it is |
+|---|---|
+| **StockBox-Classic** | Classic. On the StockBox firmware, Cover Flow is black under a dark title bar, as on the iPod. |
+| **StockBox-Classic-Light** | Classic with a light Cover Flow: white page, silver title bar, white album popup. It's otherwise identical to Classic, and only differs inside Cover Flow. |
+| **StockBox-Modern** | Modern, with the large centred cover on Now Playing. |
+| **StockBox-Modern-Split** | Modern with a split Now Playing, modelled on the iPod classic's. The cover is on the left. On the right are the track number, the title, the artist in the accent red, the album and the year. |
 
 StockBox also has an optional **firmware build** based on
 [RockPod](https://github.com/nuxcodes/rockpod). It adds RockPod's features,
@@ -24,6 +31,10 @@ match each variant.
 | Cover Flow | ![](docs/screenshots/classic-coverflow.png) | ![](docs/screenshots/modern-coverflow.png) |
 | Album popup | ![](docs/screenshots/classic-popup.png) | ![](docs/screenshots/modern-popup.png) |
 
+| StockBox Classic-Light: Cover Flow and popup | StockBox Modern-Split: Now Playing |
+|---|---|
+| ![](docs/screenshots/classic-light-popup.png) | ![](docs/screenshots/modern-split-wps.png) |
+
 *(Screenshots are from the Rockbox UI simulator, at the iPod's native
 resolution. The albums are generated test tracks.)*
 
@@ -35,7 +46,7 @@ development builds. You do not need the StockBox firmware for it.
 1. Connect the iPod and copy the `.rockbox` folder from this repository onto
    the root of the iPod. It merges with the `.rockbox` folder already there.
 2. Eject the iPod. On the iPod, go to **Settings → Theme Settings → Browse
-   Theme Files** and pick **StockBox-Classic** or **StockBox-Modern**.
+   Theme Files** and pick one of the four StockBox themes.
 
 It also fits the iPod video (5G/5.5G), which has the same screen size.
 
@@ -50,6 +61,14 @@ Notes:
 * **Rockbox's own screens:** some screens, such as the equaliser,
   recording and plugins, are drawn by Rockbox itself and only take the
   theme's colours and fonts.
+* **Changing the colours on the iPod:** this isn't possible with official
+  Rockbox. Colours in the skins are fixed. Settings → Theme Settings →
+  Colours only reaches the lists and screens that Rockbox draws itself, not
+  the skin's lists or Now Playing. Most accents, such as the icons and the
+  progress bars, are pictures, which Rockbox can't recolour. To change them,
+  edit the `CL_…` and `MO_…` colour constants in `tools/build_assets.py`
+  and the matching hex colours in the skin files,
+  then run `python3 tools/build_assets.py`.
 
 ## StockBox firmware (optional)
 

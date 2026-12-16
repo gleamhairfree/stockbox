@@ -6,6 +6,8 @@
 #  Screen 320x240.  Title bar 0-21, content 22-239, list rows 24 px.
 #  %cs (current screen): 1 main menu, 2 WPS, 10 quick screen, 21 USB,
 #  23 Cover Flow (StockBox firmware only).
+#  StockBox-Classic-Light.sbs is generated from this file by
+#  tools/build_assets.py: edit this one, then run that.
 #
 #  Rules learned the hard way (see docs/TESTING.md):
 #  * every row viewport of a list item draws its own part of the selection

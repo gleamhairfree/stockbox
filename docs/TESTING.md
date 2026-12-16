@@ -77,6 +77,15 @@ switch and `u` plugs in USB.
 * **`%LI` needs list icons on.** The themes use a blank 1×32 icon set, so
   the icon index is available to decide where chevrons go. Rockbox draws
   no icon of its own.
+* **Alternative versions share images by absolute path.** A skin looks for
+  its images in the folder named after the skin file. StockBox-Classic-Light
+  and StockBox-Modern-Split use `/.rockbox/wps/StockBox-…/name.bmp`
+  instead, so the images aren't copied twice. An absolute path replaces
+  the skin's folder, on Rockbox 4.0 and on current builds. checkwps runs on
+  the host, where `/` is the host's root, so `run_tests.sh` points those
+  paths at the simulator's disk before checking.
+* **StockBox-Classic-Light.sbs is generated.** `tools/build_assets.py`
+  writes it from StockBox-Classic.sbs, so edit Classic and rerun the tool.
 * **Hold in the simulator turns the backlight off.** The `hold` scenario
   sets `backlight on button hold: on` so the screenshots aren't black.
 
