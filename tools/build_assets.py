@@ -197,9 +197,10 @@ def glyph_note(d, cx, cy, size, fill=255):
                (s(xb), s(beam_top(xb) + beam)), (s(xa), s(beam_top(xa) + beam))], fill=fill)
 
 
-def stock_noart(w, h, cx, cy, size):
+def stock_noart(w, h, cx, cy, size, note=True):
     """Stock iPod no-artwork picture: white note on a steel-blue diagonal
-    gradient, lighter towards the top left, with a soft shadow."""
+    gradient, lighter towards the top left, with a soft shadow.  With
+    note=False, just the gradient."""
     im = Image.new("RGBA", (w, h))
     px = im.load()
     stops = [(0, hexc("bcc7d0")), (0.45, hexc("889db0")), (1, hexc("6f87a0"))]
@@ -210,14 +211,18 @@ def stock_noart(w, h, cx, cy, size):
                 if t <= p1:
                     px[x, y] = lerp(c0, c1, (t - p0) / (p1 - p0))
                     break
-    m, d = L(w, h)
-    glyph_note(d, cx, cy, size)
-    note = downL(m)
-    shadow = note.filter(ImageFilter.GaussianBlur(max(1.0, size / 40)))
-    im.alpha_composite(mask_fill(shadow, hexc("2f4258", 110)), (0, 1))
-    im.alpha_composite(mask_fill(note, hexc("f8fafc")))
+    if note:
+        m, d = L(w, h)
+        glyph_note(d, cx, cy, size)
+        stock_glyph(im, downL(m), size)
     return im
 
+
+def stock_glyph(im, mask, size):
+    """Paint a white glyph (L mask, image size) the way the no-art note is."""
+    shadow = mask.filter(ImageFilter.GaussianBlur(max(1.0, size / 40)))
+    im.alpha_composite(mask_fill(shadow, hexc("2f4258", 110)), (0, 1))
+    im.alpha_composite(mask_fill(mask, hexc("f8fafc")))
 
 def L(w, h):
     m = Image.new("L", (w * SS, h * SS), 0)
@@ -307,7 +312,7 @@ CL_SEL_BOT = "1b5ecb"   # selection bar: bottom colour
 # numbers in the same order.
 CLASSIC_PANE_ICONS = [(29, "folder"), (2, "playlist"), (9, "plugins"),
                       (10, "bookmark"), (20, "gear"), (24, "info")]
-PANE_ICON_BOX = (24, 18, 110)   # x, y, size of an icon frame inside the pane
+PANE_ICON_BOX = (24, 54, 110)   # x, y, size of an icon frame inside the pane
 
 
 def build_classic(out):
@@ -355,29 +360,23 @@ def build_classic(out):
     pane = stock_noart(158, 218, 79, 109, 92)
     save_bmp(flatten(pane, hexc("ffffff")), os.path.join(out, "pane_noart.bmp"))
 
-    # main menu pane for items without artwork: dark charcoal gradient
-    # (backdrop) and big white icons, chosen by the selected item's icon
-    # number (%LI); see CLASSIC_PANE_ICONS and the sbs.
-    dark = vgrad(158, 218, [(0, hexc("5d6267")), (0.55, hexc("2c3034")), (1, hexc("0f1012"))])
-    glow, gd = L(158, 218)
-    gd.ellipse([s(-10), s(-20), s(168), s(150)], fill=55)
-    glow = downL(glow).filter(ImageFilter.GaussianBlur(28))
-    dark.alpha_composite(mask_fill(glow, hexc("ffffff")))
-    save_bmp(flatten(dark, hexc("000000")), os.path.join(out, "pane_dark.bmp"))
+    # main menu pane for the other items: the same pane without the note
+    # (backdrop) and a big white icon where the note sits, painted like
+    # it, chosen by the selected item's icon number (%LI); see
+    # CLASSIC_PANE_ICONS and the sbs.
+    plain = stock_noart(158, 218, 0, 0, 0, note=False)
+    save_bmp(flatten(plain, hexc("ffffff")), os.path.join(out, "pane_plain.bmp"))
     ix, iy, iw = PANE_ICON_BOX
     fr = []
     for _, kind in CLASSIC_PANE_ICONS:
-        im = dark.crop((ix, iy, ix + iw, iy + iw))
-        k = 98 / 22
-        m = menu_icon_mask(kind, k=k)
-        off = (iw - m.width // SS) // 2
-        mk = downL(m)
-        sh = mk.filter(ImageFilter.GaussianBlur(2.5))
-        im.alpha_composite(mask_fill(sh, hexc("000000", 150)), (off, off + 3))
-        fill = vgrad(mk.width, mk.height, [(0, hexc("ffffff")), (1, hexc("cdd1d6"))])
-        im.alpha_composite(mask_fill(mk, fill), (off, off))
-        fr.append(im)
-    save_bmp(flatten(strip(fr), hexc("000000")), os.path.join(out, "pane_icons.bmp"))
+        k = 4.4                          # 22-unit icon grid -> about 92 px, like the note
+        icon = menu_icon_mask(kind, k=k)
+        m = Image.new("L", (158 * SS, 218 * SS), 0)
+        m.paste(icon, (s(79 - 11 * k), s(109 - 11 * k)))
+        im = plain.copy()
+        stock_glyph(im, downL(m), 92)
+        fr.append(im.crop((ix, iy, ix + iw, iy + iw)))
+    save_bmp(flatten(strip(fr), hexc("ffffff")), os.path.join(out, "pane_icons.bmp"))
 
     # list scroll bar: track 8x218 and thumb 8x30
     tr = Image.new("RGBA", (8, 218), (0, 0, 0, 0))
