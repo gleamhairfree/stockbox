@@ -57,6 +57,17 @@ else
     CONF="--target=$TARGET --type=n"
     command -v arm-elf-eabi-gcc >/dev/null ||
         { echo "arm-elf-eabi-gcc not found: see the toolchain notes in firmware/README.md"; exit 1; }
+    # Only Rockbox's own toolchain (GCC 9.5) is known to work: a build made
+    # with Ubuntu's arm-none-eabi-gcc 13 under that name did not boot.
+    GCCVER=$(arm-elf-eabi-gcc -dumpversion)
+    case $GCCVER in
+        9.5.*) ;;
+        *) if [ -z "$STOCKBOX_ANY_GCC" ]; then
+               echo "arm-elf-eabi-gcc is $GCCVER, not 9.5: build Rockbox's toolchain with"
+               echo "tools/rockboxdev.sh (see firmware/README.md).  STOCKBOX_ANY_GCC=1 overrides."
+               exit 1
+           fi ;;
+    esac
 fi
 mkdir -p "$BUILD"
 cd "$BUILD"
