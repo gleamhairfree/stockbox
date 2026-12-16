@@ -8,7 +8,7 @@
 #            sim        UI simulator for the iPod classic (needs SDL2)
 #   WORKDIR  where the source tree goes       [default: ./stockbox-fw]
 #
-# The result is WORKDIR/build-TARGET/rockbox.zip, with both StockBox themes
+# The result is WORKDIR/build-TARGET/rockbox.zip, with all four StockBox themes
 # inside: unzip it to the root of the iPod.  The simulator is installed in
 # WORKDIR/build-sim (run ./rockboxui there).
 #

@@ -80,7 +80,7 @@ The script does the following:
    argument to use another folder.
 2. Applies the patches with `git am`.
 3. Configures and builds.
-4. For hardware builds, adds both StockBox themes to `rockbox.zip`.
+4. For hardware builds, adds all four StockBox themes to `rockbox.zip`.
 
 Run it again to rebuild incrementally.
 
