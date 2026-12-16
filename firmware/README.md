@@ -87,9 +87,8 @@ Run it again to rebuild incrementally.
 **Toolchain.** Hardware builds need Rockbox's `arm-elf-eabi-gcc` 9.5, the
 compiler RockPod's releases use. Build it from the source tree with
 `tools/rockboxdev.sh`, choosing `a`, and put its `bin` folder on your
-`PATH`. Do not substitute another GCC: a build made with Ubuntu's
-`arm-none-eabi-gcc` 13 did not boot on an iPod classic, so `build.sh`
-refuses any other version (`STOCKBOX_ANY_GCC=1` overrides). The simulator needs a host compiler and SDL2
+`PATH`. Other GCC versions are untested with Rockbox, so `build.sh`
+refuses them (`STOCKBOX_ANY_GCC=1` overrides). The simulator needs a host compiler and SDL2
 development files.
 
 **Installing.** These steps assume the iPod already runs Rockbox, with its
@@ -118,10 +117,15 @@ the Rockbox 4.0 one. It passes on a current Rockbox simulator. See
 
 All iAP suites finished with 0 failures.
 
+**Use the build for your model.** `ipod6g` is for the iPod classic
+(6G/6.5G/7G), `ipodvideo` for the iPod video (5G/5.5G). The Rockbox
+bootloader refuses the other model's `rockbox.ipod` with **"Bad checksum"**,
+because the checksum includes a model number. The bootloader's own screen
+says which iPod it is: the iPod video's prints an "IPOD version" line.
+
 **Limitations.** The firmware is built with Rockbox's own toolchain (GCC
-9.5.0), like RockPod's releases. A GCC 9.5 build has **not yet been
-confirmed on a real iPod**; an earlier one made with Ubuntu's GCC 13 did not
-boot. MFi audio, SSD mode and power management can only be tested
+9.5.0), like RockPod's releases, and has **not yet been confirmed on a real
+iPod**. MFi audio, SSD mode and power management can only be tested
 on hardware, so they are only known to compile and to pass RockPod's
 host-side tests. For those features, RockPod's own releases are the tested
 reference.
